@@ -19,6 +19,8 @@ derives these files from Herdr (https://herdr.dev, Apache-2.0):
 - scripts/sync-mods.py is adapted from Herdr Power Tools' docs/sync-mods.py, and
   docs/tests/mod-view.mjs is an unmodified copy of its test harness, which the
   spaces-sidebar tests import.
+- docs/screenshots/ is adapted from Herdr Power Tools' screenshot kit
+  (docs/screenshots/).
 
 The Pi extension under extensions/ talks to pi-ask-user
 (https://github.com/edlsh/pi-ask-user) and pi-subagents
