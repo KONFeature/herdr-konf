@@ -6,7 +6,7 @@ My Herdr window: Herdr Power Tools' workspace with pinned spaces in the Spaces s
 
 ## What you see
 
-The `herdr-powertools` layout of [Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools/blob/main/RECIPE.md) with a 397 px sidebar and without its Agent Usage widget, Spotify Mini, Box Dashboard lamp and hide-names status bar and notifications. From top to bottom on the left: Herdr's 46 px `workspace-chrome` brand block, the Spaces sidebar and the Agents list sharing the height, and the 69 px footer. On the right: the 42 px tab bar, the panes as cards (8 px gap, 30 px header, the panes you're not in faded by 0.3), the Files / Git / Search panel (hidden until opened), and a 28 px status row with Herdr's `workspace-status`, Back and Forward, and Quick Actions.
+The `herdr-powertools` layout of [Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools/blob/main/RECIPE.md) trimmed down, with a 397 px sidebar and Herdr's own status bar and notifications. From top to bottom on the left: Herdr's 46 px `workspace-chrome` brand block, the Spaces sidebar and the Agents list sharing the height, and the 69 px footer. On the right: the 42 px tab bar, the panes as cards (8 px gap, 30 px header, the panes you're not in faded by 0.3), the Files / Git / Search panel (hidden until opened), and a 28 px status row with Herdr's `workspace-status`, Back and Forward, and Quick Actions.
 
 ## How it behaves
 
@@ -14,7 +14,7 @@ As Power Tools' layout, plus what this repository's two mods add: see [Spaces Si
 
 ## Built from
 
-`layouts/herdr-konf.json`, a copy of Power Tools' `herdr-powertools.json` with the blocks named above taken out. Blocks: `spaces` → `spaces-sidebar` and `agents` → `mark-agents-unread` (this repository); `tabs` → `tabs-names`, the pane header `pane-names`, `files` → `file-explorer`, `changes` → `git-panel`, `search` and `search-keys` → `project-search`, `back-forward` → `back-and-forward`, `quick-actions-status` → `quick-actions` (Power Tools); `brand` and `sidebar-footer` → `workspace-chrome` and `status` → `workspace-status` (Herdr). The root has `link_handlers: ["editor-links"]`. `keys.json` is my whole key file.
+`layouts/herdr-konf.json`, a trimmed copy of Power Tools' `herdr-powertools.json`. Blocks: `spaces` → `spaces-sidebar` and `agents` → `mark-agents-unread` (this repository); `tabs` → `tabs-names`, the pane header `pane-names`, `files` → `file-explorer`, `changes` → `git-panel`, `search` and `search-keys` → `project-search`, `back-forward` → `back-and-forward`, `quick-actions-status` → `quick-actions` (Power Tools); `brand` and `sidebar-footer` → `workspace-chrome` and `status` → `workspace-status` (Herdr). The root has `link_handlers: ["editor-links"]`. `keys.json` is my whole key file.
 
 ## Watch out
 

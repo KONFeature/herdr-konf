@@ -15,7 +15,7 @@ My [Herdr](https://herdr.dev) app setup, built on [Herdr Power Tools](https://gi
 | [`packages/spaces-sidebar`](packages/spaces-sidebar/RECIPE.md) | Power Tools' Spaces sidebar, plus pinned spaces, a switch for the container buttons, and space badges that turn red when a sub-agent needs you | herdr mod `spaces-sidebar` |
 | [`packages/mark-agents-unread`](packages/mark-agents-unread/RECIPE.md) | Power Tools' Agents list, plus a row for every sub-record an agent reports: pi-subagents runs, nested under their workflow | herdr mod `mark-agents-unread` |
 | [`extensions/herdr-bridge.ts`](docs/agents/herdr-bridge.md) | Pi extension: reports pi-ask-user prompts as `blocked`, and foreground pi-subagents children as sub-records | Pi package (this repository) |
-| [`layouts/herdr-konf.json`](RECIPE.md) | My layout: Power Tools' layout without Agent Usage, Spotify Mini, the Box Dashboard and the hide-names status bar and toasts | herdr layout `herdr-konf` |
+| [`layouts/herdr-konf.json`](RECIPE.md) | My layout: a trimmed Power Tools layout with both mods above | herdr layout `herdr-konf` |
 | `keys.json`, `settings.json` | My key bindings and settings | copy what you want |
 
 Both mods are **drop-in forks**: they keep Power Tools' mod names, so a layout that uses Power Tools' `spaces-sidebar` and `mark-agents-unread` picks them up unchanged. They follow Power Tools' changes through [`scripts/upstream.py`](#keeping-up-with-power-tools).

@@ -15,7 +15,7 @@ Herdr on every start). Read the parts you need before changing a mod: `## Mods`,
 | `packages/spaces-sidebar/` | herdr-pkg package: fork of powertools' `spaces-sidebar` + pinned spaces, container toggle, badges that follow sub-agent records | `docs/agents/spaces-sidebar.md` |
 | `packages/mark-agents-unread/` | herdr-pkg package: fork of powertools' `mark-agents-unread` + OSC 7501 sub-record rows (pi-subagents runs) | `docs/agents/mark-agents-unread.md` |
 | `extensions/` | Pi extension `herdr-bridge.ts`: pi-ask-user prompts as `blocked`, foreground pi-subagents children as OSC 7501 records | `docs/agents/herdr-bridge.md` |
-| `layouts/herdr-konf.json` | My layout: powertools' layout without Agent Usage, Spotify Mini, Box Dashboard and the hide-names status/toast clones | |
+| `layouts/herdr-konf.json` | My layout: a trimmed copy of powertools' layout using both forks | |
 | `keys.json`, `settings.json` | My keys and settings, as in my app home | |
 | `upstream.json` | The powertools commit the forks were last merged with, and where each fork lives | |
 | `scripts/sync-mods.py` | Copies `packages/*/mods/*` (and with `--layouts` the layout) into the app home; `--watch`, `--check` | |
