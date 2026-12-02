@@ -1,0 +1,8 @@
+{
+  "source": "stefanoginella/herdr-powertools",
+  "commit": "a611f0b01798670ec7ae0c05a61400e00b854ce9",
+  "mods": {
+    "spaces-sidebar": "packages/spaces-sidebar/mods/spaces-sidebar",
+    "mark-agents-unread": "packages/mark-agents-unread/mods/mark-agents-unread"
+  }
+}

@@ -1,0 +1,7 @@
+.DS_Store
+node_modules/
+__pycache__/
+*.d.ts
+jsconfig.json
+/.venv/
+/.cache/
