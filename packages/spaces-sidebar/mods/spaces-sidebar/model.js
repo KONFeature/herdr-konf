@@ -157,6 +157,19 @@ export function admit(m, space, key) {
   return true;
 }
 
+// konf: pinned spaces (pins.js): `to`, a space made again, takes the place `from` held.
+export function replace(m, from, to) {
+  take(m, to);
+  for (const list of [m.root, ...folders(m).map((f) => f.spaces)]) {
+    const i = list.indexOf(from);
+    if (i !== -1) {
+      list[i] = to;
+      return true;
+    }
+  }
+  return false;
+}
+
 // Drops the spaces `gone(id)` says are closed. Folders stay, empty or not.
 export function prune(m, gone) {
   m.root = m.root.filter((e) => isFolder(e) || !gone(e));

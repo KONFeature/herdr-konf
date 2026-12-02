@@ -23,6 +23,18 @@
       "command": "spaces-sidebar.unfold-all",
       "group": "Spaces",
       "words": "expand folders"
+    },
+    {
+      "title": "Pin / Unpin Space",
+      "command": "spaces-sidebar.toggle-pin",
+      "group": "Spaces",
+      "words": "pin unpin keep space"
+    },
+    {
+      "title": "Show / Hide Container Buttons",
+      "command": "spaces-sidebar.toggle-containers",
+      "group": "Spaces",
+      "words": "containers docker ddev compose buttons"
     }
   ]
 }

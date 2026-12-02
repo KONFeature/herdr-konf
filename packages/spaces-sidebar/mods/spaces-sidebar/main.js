@@ -17,7 +17,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, props, home, nextCommand, notify } from "herdr";
+import { spaces, machines, panes, agents, terminals, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, props, home, nextCommand, notify } from "herdr";
 import * as model from "./model.js";
 import * as opening from "./open.js";
 import * as external from "./external-apps.js";
@@ -25,6 +25,8 @@ import * as stacks from "./stacks.js";
 import Menu, { naming, openMenu } from "./menu.js";
 import Naming from "./naming.js";
 import * as names from "./names.js";
+import * as pins from "./pins.js";
+import * as urgency from "./urgency.js";
 
 const MOD = "spaces-sidebar";
 const machineOf = model.machineOf;
@@ -63,6 +65,11 @@ function place(s, ps) {
   const tabs = new Set((s.tabs ?? []).map((c) => c.id));
   return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
 }
+// konf: pinned spaces: its first terminal's live folder, null while it has none.
+function livePlace(s, ps) {
+  const tabs = new Set((s.tabs ?? []).map((c) => c.id));
+  return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd ?? null;
+}
 // Keep the whole leading emoji in the avatar (same rule in spaces and picker).
 // Newer pictographs such as 🖥 may be drawn as emoji without VS16. A trailing
 // selector, modifier or joiner can signal that we matched only part of a glyph.
@@ -90,6 +97,10 @@ const AT_ONCE = 6;
 // intervals while Herdr is in front (stacks.js).
 const STACK_POLL = 15000;
 const STACK_FIND = 300000;
+// konf: shared `spaces-sidebar.containers`; false hides the container buttons and stops the polling
+// (docker/ddev). Absent or true is upstream's behavior.
+const CONTAINERS_KEY = "spaces-sidebar.containers";
+const containersOn = () => shared(CONTAINERS_KEY) !== false;
 
 // Both runs, finished: a place isn't done while one of its runs still holds a slot.
 async function both(a, b) {
@@ -173,6 +184,7 @@ export default class Spaces extends View {
     this.acting = {}; // stack id -> "starting" | "stopping", while that runs
     this.hot = null; // "<space>:<stack|dev>": the stack button the pointer is on
     this.hotFolder = null; // the folder whose header the pointer is on: its + shows
+    this.reopening = new Set(); // konf: closed pinned spaces being made again
     this.pollStacks(cx, true);
     cx.timer.every(2000, (cx) => this.pollStacks(cx));
     // Refresh only when the refs could have changed (see `due`).
@@ -246,6 +258,7 @@ export default class Spaces extends View {
   // Asks each shown machine what runs there, and looks in project folders not looked in lately.
   // Only while Herdr is in front, unless `force` (at start, after a start or a stop).
   pollStacks(cx, force = false) {
+    if (!containersOn()) return;
     if (!force && !window()?.active) return;
     const now = Date.now(), ps = panes(), on = new Set();
     for (const s of spaces()) {
@@ -285,7 +298,7 @@ export default class Spaces extends View {
   // A space's stacks, from what its machine and its folder said.
   stacksOf(w, folder) {
     const m = w.machine ?? null;
-    if (!folder) return [];
+    if (!containersOn() || !folder) return [];
     const files = this.stackFiles[JSON.stringify([m, folder])]?.found;
     return stacks.stacksFor(folder, m ? "/home" : home(), this.stackLists[m ?? ""], files);
   }
@@ -458,6 +471,13 @@ export default class Spaces extends View {
   command(name) {
     if (name === "new-folder") naming({ title: "New folder", on: here() });
     else if (name === "fold-all" || name === "unfold-all") this.change((m) => model.folders(m).forEach((f) => model.setFolded(m, f.id, name === "fold-all")));
+    // konf: pins or unpins the shown space (pins.js).
+    else if (name === "toggle-pin") {
+      const id = spaces().find((s) => s.active)?.id;
+      if (id) pins.pinned(id) ? pins.unpin(id) : pins.pin(id);
+    }
+    // konf: shows or hides the container buttons. A toggle always changes the value, so it always writes.
+    else if (name === "toggle-containers") setShared(CONTAINERS_KEY, !containersOn());
   }
 
   change(fn) {
@@ -497,6 +517,21 @@ export default class Spaces extends View {
     this.keys = keys;
     this.stackMap = {};
     for (const r of list) this.stackMap[r.w.id] = this.stacksOf(r.w, r.g?.top ?? place(r.w, ps));
+    // konf: pinned spaces: what makes an open pinned space again, kept up to date; a closed one stays
+    // in the folders and is drawn from it.
+    const pinned = pins.all(), colors = shared("space.colors") ?? {}, fresh = { ...pinned };
+    for (const r of list) {
+      const was = pinned[r.w.id];
+      if (!was) continue;
+      const cwd = livePlace(r.w, ps);
+      fresh[r.w.id] = { name: r.w.name, named: Boolean(r.w.named), machine: r.w.machine ?? null,
+        folder: cwd ? (r.g?.top ?? cwd) : (was.folder ?? r.w.folder ?? null), color: colors[r.w.id] ?? was.color ?? null };
+    }
+    pins.save(fresh);
+    const ghost = (id) => {
+      const p = byId.has(id) ? null : pinned[id];
+      return p?.folder ? { w: { id, name: p.name ?? "", machine: p.machine ?? null, active: false }, i: -1, g: null, pin: p } : null;
+    };
 
     const m = model.load();
     // New spaces, once their git is known (or isn't coming): next to their repo's space, else where
@@ -537,13 +572,13 @@ export default class Spaces extends View {
     const listed = new Set(sp.map((w) => w.machine ?? ""));
     model.prune(m, (id) => {
       const on = machineOf(id) ?? "";
-      return !live.has(id) && listed.has(on) && now - (this.readySince[on] ?? Infinity) > QUIET;
+      return !live.has(id) && !pinned[id]?.folder && listed.has(on) && now - (this.readySince[on] ?? Infinity) > QUIET;
     });
     model.save(m);
 
     const placed = new Set(); // repos whose worktrees are listed (under the first of its spaces)
     const node = (id) => {
-      const r = byId.get(id);
+      const r = byId.get(id) ?? ghost(id);
       if (!r || nested(r)) return null;
       let kids = [];
       if (r.g && !r.g.linked && !placed.has(r.g.repo)) {
@@ -569,7 +604,7 @@ export default class Spaces extends View {
     // indexes include earlier moves. An attempted write can lose a sync conflict: allow the echo
     // to settle before retrying.
     const flat = [];
-    for (const e of top) for (const n of e.f ? e.members : [e]) flat.push(n.r, ...n.kids);
+    for (const e of top) for (const n of e.f ? e.members : [e]) if (!n.r.pin) flat.push(n.r, ...n.kids);
     const emitted = new Set(flat.map((r) => r.w.id));
     for (const r of list) if (!emitted.has(r.w.id)) flat.push(r);
     const order = sp.map(w => w.id);
@@ -597,7 +632,7 @@ export default class Spaces extends View {
   // spaces, and its own folders. With one machine, that is this computer's folders.
   // Returns [{ el, reveal }]: `reveal` marks what to bring into view for the active space.
   section(top, t, collapsed, only) {
-    const mine = (n) => this.shown.has(n.r.w.id) && (only === undefined || (n.r.w.machine ?? null) === only);
+    const mine = (n) => (Boolean(n.r.pin) || this.shown.has(n.r.w.id)) && (only === undefined || (n.r.w.machine ?? null) === only);
     const out = [];
     const block = (n, f, closes) => {
       const kids = n.kids.filter((k) => this.shown.has(k.w.id));
@@ -605,7 +640,7 @@ export default class Spaces extends View {
       rows.forEach((r, j) => {
         const last = j === rows.length - 1;
         const at = { node: n.r.w.id, kids: n.kids.map((k) => k.w.id), folder: f?.id ?? null, first: j === 0, last, closes: closes && last };
-        out.push({ el: collapsed ? this.compact(r, t) : this.row(r, t, at), reveal: r.w.active });
+        out.push({ el: r.pin ? this.ghostRow(r, t, at, collapsed) : collapsed ? this.compact(r, t) : this.row(r, t, at), reveal: r.w.active });
       });
     };
     for (const e of top) {
@@ -630,6 +665,8 @@ export default class Spaces extends View {
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed) {
     const top = this.arrange();
+    // konf: terminals() copies the whole list, so it is read once a render, not once a row.
+    this.subBlocked = collapsed ? new Set() : urgency.blockedAddresses(terminals());
     // Hide names: the folders' made-up names, distinct among them (names.js).
     this.fakeFolders = names.hidden() ? names.folderNames(top.filter((e) => e.f).map((e) => e.f)) : null;
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
@@ -955,7 +992,8 @@ export default class Spaces extends View {
     const sessions = mine.length;
     // An idle agent marked unread in the agents list (mark-agents-unread) counts as done here too.
     const unread = shared("agents.unread") ?? {};
-    const urgent = ["blocked", "done", "working"].find((st) => mine.some((a) => (a.status === "idle" && unread[a.address] ? "done" : a.status) === st)) ?? "idle";
+    // konf: a blocked sub-record on an agent's terminal (this.subBlocked) counts as blocked.
+    const urgent = urgency.mostUrgent(mine, unread, this.subBlocked);
     const label = names.space(w.name); // hide names
     return v_flex()
       .relative()
@@ -1071,6 +1109,54 @@ export default class Spaces extends View {
       .child(icon);
   }
 
+  // konf: pinned spaces: a pinned space that was closed, dimmed. A click makes it again.
+  ghostRow({ w, pin }, t, at, collapsed) {
+    const color = pin.color ?? "ansi6";
+    const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
+    const label = names.space(w.name);
+    const busy = this.reopening.has(w.id);
+    const avatar = h_flex().size(18).flex_none().rounded(5).bg(fill).opacity(0.4).items_center().justify_center()
+      .text_size(10.5).font_bold().text_color("#ffffff").child(spaceAvatar(label));
+    const base = (el) => el.id(`space-${w.id}`).items_center().hover((s) => s.bg(t.hover))
+      .tooltip(busy ? `Reopening ${label}…` : `${label} · pinned, closed. Click to reopen.`)
+      .on_click((_e, cx) => this.reopen(w.id, cx))
+      .on_mouse_down("right", () => this.menu("pinned", { id: w.id }));
+    if (collapsed) return railCell(base(h_flex().w(RAIL_CELL).h(26).rounded(6).justify_center()).child(avatar));
+    return base(h_flex().pl(8 + (at.folder ? INDENT : 0)).pr(8).h(rowHeight({})).flex_none().gap(9).rounded(8))
+      .child(avatar)
+      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(label))
+      .child(busy ? svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.dim).spin(900)
+        : svg("mods/workspace-chrome/pin.svg").size(12).flex_none().text_color(t.dim));
+  }
+
+  // konf: pinned spaces: a closed pinned space made again in its place, through `herdr-app do`,
+  // which says the new space's id (as in newSpaceIn).
+  reopen(id, cx) {
+    const pin = pins.all()[id];
+    if (!pin?.folder || this.reopening.has(id)) return;
+    this.reopening.add(id);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const on = pin.machine ?? null;
+        const args = ["do", "space.new", "--folder", pin.folder, "--machine", on ?? ""];
+        if (pin.named && pin.name) args.push("--name", pin.name);
+        const r = await exec("herdr-app", args, { timeout: 30000 });
+        let said = null;
+        try { said = JSON.parse(r.stdout); } catch {}
+        if (!said?.space) throw new Error(said?.error || r.stderr.trim() || "no space was made");
+        const fresh = on && model.machineOf(said.space) === null ? `${on}/${said.space}` : said.space;
+        this.change((m) => model.replace(m, id, fresh));
+        pins.move(id, fresh);
+        if (pin.color) setShared("space.colors", { ...(shared("space.colors") ?? {}), [fresh]: pin.color });
+      } catch (e) {
+        notify({ title: "Couldn't reopen the space", body: String(e?.message ?? e), level: "error" });
+      }
+      this.reopening.delete(id);
+      cx.notify();
+    });
+  }
+
   compact({ w, i }, t) {
     return railCell(h_flex()
       .id(`space-${w.id}`)
@@ -1096,6 +1182,14 @@ export default class Spaces extends View {
       setShared(model.CREATE, null);
       const f = model.folder(model.load(), request.folder);
       if (f && Date.now() - request.at < 10000) this.newSpaceIn(f, cx);
+    });
+    // konf: pinned spaces: the menu asked for a reopen. Taken in a task: only one copy gets it.
+    if (shared(pins.REOPEN)) cx.spawn(async (cx) => {
+      await null;
+      const request = shared(pins.REOPEN);
+      if (!request) return;
+      setShared(pins.REOPEN, null);
+      if (Date.now() - request.at < 10000) this.reopen(request.id, cx);
     });
     // The menu left a project to open. Taken in a task: only one copy gets it.
     if (opening.waiting()) cx.spawn(async () => {

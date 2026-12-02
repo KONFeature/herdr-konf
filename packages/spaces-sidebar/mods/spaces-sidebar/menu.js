@@ -4,6 +4,7 @@
 //             open: { path, dir, on } | null, stacks: [stack + { acting }], on, local }
 //   "folder": new space here, rename, remove. target { id }
 //   "root":   new folder, new space, on target { machine? } (else the shown space's machine).
+//   "pinned": konf, a closed pinned space (pins.js): reopen, unpin. target { id }
 // Folders are per machine: a space moves only among its own machine's folders.
 // ↑/↓ move, Enter runs, Esc closes. Drawn like Herdr's own menu.
 
@@ -15,6 +16,7 @@ import * as opening from "./open.js";
 import * as external from "./external-apps.js";
 import * as stacks from "./stacks.js";
 import * as names from "./names.js";
+import * as pins from "./pins.js";
 
 const MOD = "spaces-sidebar";
 // Herdr's icons, and this mod's one own.
@@ -67,6 +69,10 @@ function rows(p, apps, adminer) {
     const actions = tg.open ? external.choices(apps, tg.open, { reveal: false }) : [];
     return [
       { label: "Rename", icon: "square-pen", hint: shortcut("space.rename"), act: () => run("space.rename", { id: tg.id }) },
+      // konf: pin or unpin the space (pins.js).
+      pins.pinned(tg.id)
+        ? { label: "Unpin", icon: "pin-off", act: () => pins.unpin(tg.id) }
+        : { label: "Pin", icon: "pin", hint: "stays when closed", act: () => pins.pin(tg.id) },
       ...(tg.git ? [
         { label: "New worktree", icon: "git-branch", act: worktree("new", small) },
         { label: "Open worktree", icon: "git-branch", act: worktree("open", { width: 560, height: 480 }) },
@@ -105,6 +111,10 @@ function rows(p, apps, adminer) {
         act: () => run("mod.open", { name: "powertools-settings" }) }] : []),
     ];
   }
+  if (p.menu === "pinned") return [
+    { label: "Reopen", icon: "terminal", act: () => setShared(pins.REOPEN, { id: tg.id, at: Date.now() }) },
+    { label: "Unpin", icon: "pin-off", rule: true, act: () => pins.unpin(tg.id) },
+  ];
   if (p.menu === "folder") {
     const f = model.folder(m, tg.id);
     if (!f) return [];
