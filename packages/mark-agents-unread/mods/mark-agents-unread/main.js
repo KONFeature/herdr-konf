@@ -9,6 +9,7 @@ import { agents, terminals, panes, focused, spaces, machines, run, theme, shared
 import Menu from "./menu.js";
 import { KEY as UNREAD, marks, toggle } from "./unread.js";
 import * as alias from "./alias.js";
+import * as rec from "./records.js"; // konf: OSC 7501 records as sub-rows
 
 const MOD = "mark-agents-unread";
 // How long a marked agent must be missing, its machine's layout readable, before its mark goes.
@@ -111,6 +112,11 @@ export default class Agents extends View {
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
+    // konf: when each OSC 7501 record was first seen finished (ms), kept across restarts.
+    try { this.recSeen = JSON.parse(localStorage.getItem("records-finished") ?? "{}"); } catch { this.recSeen = {}; }
+    if (!this.recSeen || typeof this.recSeen !== "object" || Array.isArray(this.recSeen)) this.recSeen = {};
+    this.recMap = new Map();
+    this.paned = new Set();
     try { this.pendingPins = JSON.parse(localStorage.getItem("pins") ?? "[]"); } catch { this.pendingPins = []; }
     if (!Array.isArray(this.pendingPins)) this.pendingPins = [];
     if (!this.pendingPins.length) localStorage.removeItem("pins");
@@ -153,6 +159,21 @@ export default class Agents extends View {
     this.pendingPins = pending;
     if (pending.length) localStorage.setItem("pins", JSON.stringify(pending));
     else localStorage.removeItem("pins");
+  }
+
+  // konf: each live terminal's visible records (records.js), by address; keeps the first-seen-finished stamps.
+  loadRecords(all, now) {
+    const live = all.filter((x) => x.state === "live");
+    const found = live.map((x) => rec.entries(x.address, x.records));
+    // An empty terminal list is a start-up, not a pruning.
+    if (all.length) {
+      const next = rec.stamp(this.recSeen, found.flat(), now);
+      if (next !== this.recSeen) {
+        this.recSeen = next;
+        localStorage.setItem("records-finished", JSON.stringify(next));
+      }
+    }
+    this.recMap = new Map(live.map((x, i) => [x.address, rec.forest(found[i], this.recSeen, now)]));
   }
 
   since(a) {
@@ -236,15 +257,55 @@ export default class Agents extends View {
   }
 
   // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
+  // konf: a terminal's own records ({ r, lines }) come before its sub-agents ({ t, lines }).
   tree(all, addr, lead = []) {
     const kids = all.filter((k) => k.parent === addr && k.state === "live");
-    return kids.flatMap((k, i) => {
-      const last = i === kids.length - 1;
+    const items = [...(this.recMap.get(addr) ?? []).map((n) => ({ n })), ...kids.map((t) => ({ t }))];
+    return items.flatMap((it, i) => {
+      const last = i === items.length - 1;
+      const lines = [...lead, last ? "└" : "├"];
+      if (it.n) return [{ r: it.n.r, lines }, ...this.recTree(it.n.kids, [...lead, last ? "" : "│"])];
       return [
-        { t: k, lines: [...lead, last ? "└" : "├"] },
-        ...this.tree(all, k.address, [...lead, last ? "" : "│"]),
+        { t: it.t, lines },
+        ...this.tree(all, it.t.address, [...lead, last ? "" : "│"]),
       ];
     });
+  }
+
+  // konf: records nested under a record (records.js forest), with tree lines.
+  recTree(nodes, lead) {
+    return nodes.flatMap((n, i) => {
+      const last = i === nodes.length - 1;
+      return [{ r: n.r, lines: [...lead, last ? "└" : "├"] }, ...this.recTree(n.kids, [...lead, last ? "" : "│"])];
+    });
+  }
+
+  // konf: a record (OSC 7501) under its terminal: glyph, title, dim msg, status on the right.
+  recRow(t, s, compact) {
+    const r = s.r;
+    return h_flex()
+      .id(`rec-${r.key}`)
+      .pl(39)
+      .pr(8)
+      .rounded(8)
+      .h(26)
+      .flex_none()
+      .gap(0)
+      .items_center()
+      .text_size(12.5)
+      .hover((s) => s.bg(t.hover))
+      .tooltip(r.msg ? `${r.title} · ${r.msg}` : r.title)
+      .on_click(() => (this.listed.has(r.address) || this.paned.has(r.address) ? run("pane.focus", { terminal: r.address }) : this.peek(r.address)))
+      .children(s.lines.map(l => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
+        .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
+        .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
+      .child(div().mr(8).child(svg("mods/workspace-chrome/terminal.svg").size(14).flex_none().text_color(t.dim)))
+      .child(h_flex().flex_1().min_w(0).items_center()
+        .child(div().min_w(0).max_w(120).truncate().text_color(t.muted).child(r.title))
+        .when(Boolean(r.msg), el => el.child(div().flex_1().min_w(0).truncate().ml(4).text_color(t.dim).child(`· ${r.msg}`))))
+      .child(r.status === "error"
+        ? div().id(`rec-err-${r.key}`).size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().tooltip("Failed").child("×")
+        : this.status(t, { status: r.status }, compact));
   }
 
   subRow(t, s, shown, compact) {
@@ -300,18 +361,20 @@ export default class Agents extends View {
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     const all = terminals();
     this.migratePins(all);
+    this.loadRecords(all, now); // konf
     const shown = focused()?.agent;
     this.track(list, now);
     // A kept sub-agent (one with a pane) is in agents() too: where a tree shows
     // it, it gets no row of its own, unless it's pinned.
-    const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));
+    const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).flatMap((s) => (s.t ? [s.t.address] : []))));
     list = list.filter((a) => a.pinned || !nested.has(a.address));
     const tabCounts = new Map();
     for (const a of list) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
     const byPriority = sort.id === "priority";
     // A helper's done is its own row's news: it doesn't pull a working parent out of Working.
-    const kidRank = (k) => { const s = kidStatus(k, this.listed); return RANK[s === "done" ? "idle" : s] ?? 0; };
-    const urgency = new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...this.tree(all, a.address).map((s) => kidRank(s.t)))]));
+    // konf: a record row counts by records.js (blocked, working; nothing else).
+    const kidRank = (s) => { if (s.r) return rec.rank(s.r.status); const st = kidStatus(s.t, this.listed); return RANK[st === "done" ? "idle" : st] ?? 0; };
+    const urgency = new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...this.tree(all, a.address).map(kidRank))]));
     const rankOf = (a) => urgency.get(a.address);
     if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
     const pinned = list.filter((a) => a.pinned);
@@ -323,12 +386,12 @@ export default class Agents extends View {
       const subs = collapsed ? [] : this.tree(all, a.address);
       const r = row(a, i, subs);
       if (this.folded.has(a.address)) return [r];
-      return [r, ...subs.map((s) => this.subRow(t, s, shown, byPriority))];
+      return [r, ...subs.map((s) => (s.r ? this.recRow(t, s, byPriority) : this.subRow(t, s, shown, byPriority)))]; // konf
     };
 
     // The fold chevron; folded, the count too, colored by the most urgent one.
     const fold = (a, subs) => {
-      const sts = subs.map((s) => kidStatus(s.t, this.listed));
+      const sts = subs.map((s) => (s.r ? rec.rollup(s.r.status) : kidStatus(s.t, this.listed))); // konf
       const top = sts.reduce((m, s) => ((RANK[s] ?? 0) > (RANK[m] ?? 0) ? s : m), null);
       const open = !this.folded.has(a.address);
       return div()
@@ -356,7 +419,9 @@ export default class Agents extends View {
     // agent's own title, never an automatic tab number unless two rows would
     // otherwise read the same.
     // Read the pane snapshot once: every host read copies the whole list into JS.
-    const leads = leadPanes(panes());
+    const paneList = panes();
+    this.paned = new Set(paneList.flatMap((p) => (p.terminal ? [p.terminal] : []))); // konf
+    const leads = leadPanes(paneList);
     const tabs = new Map(spaces().flatMap(s => s.tabs).map(tab => [tab.id, tab]));
     const labels = new Map(list.map(a => {
       const tab = tabs.get(a.tab);
