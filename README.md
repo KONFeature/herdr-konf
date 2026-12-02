@@ -1,0 +1,102 @@
+# herdr-konf
+
+My [Herdr](https://herdr.dev) app setup, built on [Herdr Power Tools](https://github.com/stefanoginella/herdr-powertools), with a few additions for running [Pi](https://pi.dev) agents in it:
+
+- **Pinned spaces.** A pinned space keeps its row in the sidebar after it closes. Click the row to open it again in the same folder, under the same name and color.
+- **Sub-agents in the Agents list.** Runs started with [pi-subagents](https://github.com/nicobailon/pi-subagents) show under the agent that started them: what each one is doing, which finished, which failed and which is waiting on you.
+- **Questions count as blocked.** When Pi asks you something with [pi-ask-user](https://github.com/edlsh/pi-ask-user), Herdr marks the agent **Needs you**, plays its sound and posts its notification, the same as for a permission prompt.
+
+![The sidebar: pinned spaces, and an agent with its sub-agent runs](preview.png)
+
+## What's here
+
+| Part | What it does | Install as |
+|---|---|---|
+| [`packages/spaces-sidebar`](packages/spaces-sidebar/RECIPE.md) | Power Tools' Spaces sidebar, plus pinned spaces, a switch for the container buttons, and space badges that turn red when a sub-agent needs you | herdr mod `spaces-sidebar` |
+| [`packages/mark-agents-unread`](packages/mark-agents-unread/RECIPE.md) | Power Tools' Agents list, plus a row for every sub-record an agent reports: pi-subagents runs, nested under their workflow | herdr mod `mark-agents-unread` |
+| [`extensions/herdr-bridge.ts`](docs/agents/herdr-bridge.md) | Pi extension: reports pi-ask-user prompts as `blocked`, and foreground pi-subagents children as sub-records | Pi package (this repository) |
+| [`layouts/herdr-konf.json`](RECIPE.md) | My layout: Power Tools' layout without Agent Usage, Spotify Mini, the Box Dashboard and the hide-names status bar and toasts | herdr layout `herdr-konf` |
+| `keys.json`, `settings.json` | My key bindings and settings | copy what you want |
+
+Both mods are **drop-in forks**: they keep Power Tools' mod names, so a layout that uses Power Tools' `spaces-sidebar` and `mark-agents-unread` picks them up unchanged. They follow Power Tools' changes through [`scripts/upstream.py`](#keeping-up-with-power-tools).
+
+## How Pi and Herdr talk
+
+Herdr learns what an agent is doing from the [OSC 7501 program status](https://www.superlogical.com/rex/docs/build/program-status) the program writes to its terminal. Pi reports its own state on the terminal's main record (`working`, `blocked`, `done`, `idle`, `error`). A program can also report other records by id, and herdr-core keeps them on the terminal (`hc get <t> --json` → `records`):
+
+- pi-subagents reports each **background** run as `subagents/<run>`, and each workflow child as `subagents/<run>.<key>`.
+- The bridge in `extensions/` reports each **foreground** child as `subagents-fg/<run>.<index>`.
+
+Herdr's own Agents list only shows terminals. The `mark-agents-unread` fork draws these records under their agent, and a `blocked` record (a child's question the parent left unanswered) moves the agent to **Needs you**.
+
+pi-ask-user announces its prompts on Pi's event bus (`herdr:blocked`) but nothing turned that into a terminal status. The bridge does, through Pi's own blocked reporting, so Herdr treats a question like a permission prompt.
+
+## Install
+
+### The Pi extension
+
+```sh
+pi install git:github.com/KONFeature/herdr-konf
+```
+
+Then `/reload` (or restart) running Pi sessions. It needs Pi 1.7 or newer, and does something only in Pi's interactive mode inside a terminal that supports OSC 7501, such as Herdr's.
+
+### The mods, with herdr-pkg
+
+Install [herdr-pkg](https://github.com/manastalukdar/herdr-pkg#install) first. If Power Tools' versions of the two mods are installed, remove them (herdr-pkg keeps a copy in `data/pkg/removed/`), then install these:
+
+```sh
+pkg="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/pkg/pkg.py"
+python3 "$pkg" remove spaces-sidebar mark-agents-unread
+python3 "$pkg" install KONFeature/herdr-konf/packages/spaces-sidebar --yes
+python3 "$pkg" install KONFeature/herdr-konf/packages/mark-agents-unread --yes
+```
+
+Your shared state stays: folders, unread marks and pinned spaces live in Herdr's shared state, not in the mod folders.
+
+To use my whole layout, install the rest of [Power Tools](https://github.com/stefanoginella/herdr-powertools#install) (`file-explorer`, `file-editor`, `git-panel`, `git-diff`, `project-search`, `go-to-file`, `back-and-forward`, `quick-actions`, `powertools-settings` and the `tabs-names` / `pane-names` clones from `hide-names`), then the root package:
+
+```sh
+python3 "$pkg" install KONFeature/herdr-konf --yes
+herdr-app do layout.switch '{"name":"herdr-konf"}'
+```
+
+## Using it
+
+**Pin a space:** right-click it → **Pin**, or run **Pin / Unpin Space** from the palette (Cmd+Shift+P) for the shown space. Close it and its row stays, dimmed, with a pin. Click the row (or right-click → **Reopen**) to open it again. Right-click → **Unpin** to let it go.
+
+**Container buttons:** the palette's **Show / Hide Container Buttons** turns the DDEV / Docker Compose buttons on space rows, and their polling, on and off.
+
+**Sub-agents:** they show by themselves. Running and waiting runs stay listed. A finished run stays 5 minutes, a failed one 15, then it goes. Click a row to go to the terminal it belongs to. The chevron on the agent's row folds them.
+
+## Keeping up with Power Tools
+
+`upstream.json` records the Power Tools commit the forks were last merged with.
+
+```sh
+python3 scripts/upstream.py check            # which upstream commits touched the forked mods
+python3 scripts/upstream.py merge            # merge them, file by file (git merge-file)
+```
+
+A file with conflicts gets `<<<<<<< konf` markers. Resolve them, then `python3 scripts/upstream.py merge --record`. Run `npm test` and `herdr-app check` on both mods before committing.
+
+## Development
+
+```sh
+python3 scripts/sync-mods.py --watch     # copy packages/*/mods/* into ~/.config/herdr-app/mods as you edit
+python3 scripts/sync-mods.py --layouts   # also copy layouts/herdr-konf.json
+npm test                                 # node --test: the extension's and the mods' pure logic
+herdr-app check ~/.config/herdr-app/mods/mark-agents-unread
+```
+
+For Pi, install from the checkout instead of GitHub so `/reload` picks up your edits: `pi install /path/to/herdr-konf`.
+
+Notes for coding agents are in [AGENTS.md](AGENTS.md) and `docs/agents/`.
+
+## Not included: pi-blackhole
+
+[pi-blackhole](https://github.com/k0valik/pi-blackhole) only reports to Pi's footer, and a compaction already shows in Herdr as Pi's own `working · Compacting context`. Its memory workers have no event to listen to, and their state reads better in Pi's footer than in a sidebar row.
+
+## License
+
+Apache-2.0, like Herdr Power Tools and Herdr, whose files the forks are derived from. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

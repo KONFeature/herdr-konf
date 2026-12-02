@@ -1,0 +1,27 @@
+herdr-konf
+Copyright 2026 KONFeature
+
+This repository includes files derived from Herdr Power Tools
+(https://github.com/stefanoginella/herdr-powertools, Copyright 2026 Stefano Ginella),
+which is licensed under the Apache License, Version 2.0. Herdr Power Tools itself
+derives these files from Herdr (https://herdr.dev, Apache-2.0):
+
+- packages/spaces-sidebar/mods/spaces-sidebar/ is a modified copy of Herdr Power
+  Tools' `spaces-sidebar` mod (commit recorded in upstream.json), itself a modified
+  copy of Herdr's `spaces` mod. It adds pinned spaces, a switch for the container
+  buttons, and space badges that follow sub-agent records.
+- packages/mark-agents-unread/mods/mark-agents-unread/ is a modified copy of Herdr
+  Power Tools' `mark-agents-unread` mod, itself a modified copy of Herdr's `agents`
+  mod. It adds rows for the OSC 7501 sub-records agents report, such as
+  pi-subagents runs.
+- layouts/herdr-konf.json is a modified copy of Herdr Power Tools'
+  `herdr-powertools` layout, itself a modified copy of Herdr's `main` layout.
+- scripts/sync-mods.py is adapted from Herdr Power Tools' docs/sync-mods.py, and
+  docs/tests/mod-view.mjs is an unmodified copy of its test harness, which the
+  spaces-sidebar tests import.
+
+The Pi extension under extensions/ talks to pi-ask-user
+(https://github.com/edlsh/pi-ask-user) and pi-subagents
+(https://github.com/nicobailon/pi-subagents) through their public events and
+follows the OSC 7501 record format pi-subagents uses; it contains no code from
+either.

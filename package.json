@@ -1,0 +1,24 @@
+{
+  "name": "herdr-konf",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Herdr app mods and a Pi extension: pinned spaces, pi-subagents runs in the agents list, ask_user shown as blocked",
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KONFeature/herdr-konf.git"
+  },
+  "keywords": ["pi-package", "pi", "pi-extension", "herdr"],
+  "pi": {
+    "extensions": ["./extensions/herdr-bridge.ts"],
+    "changelogPath": ""
+  },
+  "scripts": {
+    "test": "node --test extensions/ packages/"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  }
+}
