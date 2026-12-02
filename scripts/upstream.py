@@ -135,6 +135,8 @@ def main():
                 touched.append(f"{here}/{name}")
                 continue
             merged, n = merge_file(o or b"", b or b"", t or b"")
+            if merged == o:
+                continue  # ours already has upstream's change
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(merged)
             touched.append(f"{here}/{name}")
