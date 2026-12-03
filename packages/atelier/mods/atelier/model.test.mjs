@@ -5,7 +5,14 @@ import {
   machineName, machineSpaces,
   normalizeUrl, parseSshG, parseTarget, repoParts, sandboxView, serverNameError, sortSandboxes, spawnRequest,
   sshMatches, sshTarget, suggestedAlias,
+  authorizeUrl, base64url, callbackResult, isOAuth, keyRegistered, knownHostsLines, LISTENER_PY, needsRefresh,
+  oauthEndpoints, oauthError, parseFingerprint, registrationBody, SSH_SETUP_SH, sshProblem, suggestedName, tokenRecord,
 } from "./model.js";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 test("serverNameError: short lowercase names, not taken", () => {
   assert.equal(serverNameError("work"), null);
@@ -36,6 +43,19 @@ test("aliasError and suggestedAlias", () => {
   assert.equal(suggestedAlias({ alias: "atelier-home" }, "work"), "atelier-home");
   assert.equal(suggestedAlias({}, "work"), "atelier-work");
   assert.equal(suggestedAlias(null, ""), "atelier");
+  // `atelier` is the setting's default: two servers would share it.
+  assert.equal(suggestedAlias({ alias: "atelier" }, "work"), "atelier-work");
+});
+
+test("suggestedName: the alias's end, else the host's own name, never taken", () => {
+  assert.equal(suggestedName({ alias: "atelier-work" }, "https://x.example.com"), "work");
+  assert.equal(suggestedName({ alias: "atelier" }, "https://atelier.acme.dev"), "acme");
+  assert.equal(suggestedName({}, "https://atelier.eu-1.acme.dev"), "acme");
+  assert.equal(suggestedName({}, "https://console.acme.dev"), "acme");
+  assert.equal(suggestedName({}, "http://localhost:4000"), "atelier");
+  assert.equal(suggestedName({}, "http://127.0.0.1:4000"), "atelier");
+  assert.equal(suggestedName({ alias: "atelier-work" }, "", ["work", "work-2"]), "work-3");
+  assert.equal(serverNameError(suggestedName({ alias: "atelier-A_Very.Long.Name.Indeed" }, "")), null);
 });
 
 test("parseSshG and sshMatches: the alias must reach the gateway", () => {
@@ -211,4 +231,187 @@ test("errorMessage", () => {
   assert.equal(errorMessage(500, "boom"), "boom (500)");
   assert.equal(errorMessage(502, ""), "The server answered 502");
   assert.match(errorMessage(403, '{"message":"admins only"}'), /Not allowed: admins only/);
+});
+
+// ── signing in ───────────────────────────────────────────────────────────
+
+const BASE = "https://atelier.example.com";
+const SERVER_DOC = {
+  issuer: BASE,
+  authorization_endpoint: `${BASE}/oauth/authorize`,
+  token_endpoint: `${BASE}/oauth/token`,
+  registration_endpoint: `${BASE}/oauth/register`,
+  revocation_endpoint: `${BASE}/oauth/revoke`,
+  code_challenge_methods_supported: ["S256"],
+};
+
+test("oauthEndpoints: from the discovery documents; a server without them says so", () => {
+  const e = oauthEndpoints({ resource: BASE, authorization_servers: [BASE] }, SERVER_DOC, BASE);
+  assert.deepEqual(e, { issuer: BASE, resource: BASE, authorize: SERVER_DOC.authorization_endpoint, token: SERVER_DOC.token_endpoint, register: SERVER_DOC.registration_endpoint, revoke: SERVER_DOC.revocation_endpoint });
+  assert.match(oauthEndpoints(null, null, BASE).error, /no browser sign-in/);
+  assert.match(oauthEndpoints(null, { ...SERVER_DOC, registration_endpoint: undefined }, BASE).error, /register/);
+  assert.match(oauthEndpoints(null, { ...SERVER_DOC, code_challenge_methods_supported: ["plain"] }, BASE).error, /S256/);
+  assert.equal(oauthEndpoints(null, SERVER_DOC, BASE).resource, BASE);
+});
+
+test("registrationBody: a public native client with a portless loopback redirect", () => {
+  const b = registrationBody();
+  assert.deepEqual(b.redirect_uris, ["http://127.0.0.1/callback"]);
+  assert.equal(b.token_endpoint_auth_method, "none");
+  assert.equal(b.client_name, "Herdr");
+});
+
+test("authorizeUrl: PKCE S256, the full scope on the server's root resource", () => {
+  const e = oauthEndpoints({ resource: BASE }, SERVER_DOC, BASE);
+  const u = new URL(authorizeUrl(e, { clientId: "atlc_1", redirectUri: "http://127.0.0.1:5000/callback", state: "st", challenge: "ch" }));
+  assert.equal(u.origin + u.pathname, `${BASE}/oauth/authorize`);
+  const q = Object.fromEntries(u.searchParams);
+  assert.deepEqual(q, { response_type: "code", client_id: "atlc_1", redirect_uri: "http://127.0.0.1:5000/callback", state: "st", code_challenge: "ch", code_challenge_method: "S256", scope: "full", resource: BASE });
+  assert.match(authorizeUrl({ ...e, authorize: `${BASE}/a?x=1` }, { clientId: "c", redirectUri: "r", state: "s", challenge: "c" }), /\/a\?x=1&response_type=code/);
+});
+
+test("base64url: RFC 7636's verifier and challenge example", () => {
+  const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+  const b64 = createHash("sha256").update(verifier).digest("base64");
+  assert.equal(base64url(b64), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+});
+
+test("callbackResult: our state, the server's issuer, a code", () => {
+  const ctx = { state: "st", issuer: BASE };
+  assert.deepEqual(callbackResult({ code: "c", state: "st", iss: BASE }, ctx), { code: "c" });
+  assert.deepEqual(callbackResult({ code: "c", state: "st" }, ctx), { code: "c" });
+  assert.deepEqual(callbackResult({ error: "cancelled" }, ctx), { cancelled: true });
+  assert.match(callbackResult({ error: "timeout" }, ctx).error, /5 minutes/);
+  assert.match(callbackResult(null, ctx).error, /5 minutes/);
+  assert.match(callbackResult({ code: "c", state: "other" }, ctx).error, /another sign-in/);
+  assert.match(callbackResult({ code: "c", state: "st", iss: "https://evil.test" }, ctx).error, /evil\.test/);
+  assert.match(callbackResult({ error: "access_denied", state: "st" }, ctx).error, /Declined/);
+  assert.equal(callbackResult({ error: "invalid_scope", error_description: "Bad scope", state: "st" }, ctx).error, "Bad scope");
+  assert.match(callbackResult({ state: "st" }, ctx).error, /without a code/);
+});
+
+test("tokenRecord and needsRefresh: an hour, renewed a minute early; a refresh keeps the old refresh token if none comes", () => {
+  const base = { client: "atlc_1", issuer: BASE, resource: BASE, token: `${BASE}/oauth/token`, revoke: `${BASE}/oauth/revoke` };
+  const now = 1_000_000;
+  const rec = tokenRecord(base, { access_token: "ato_a", refresh_token: "atr_a", expires_in: 3600, scope: "full" }, now);
+  assert.deepEqual(rec, { kind: "oauth", ...base, access: "ato_a", refresh: "atr_a", scope: "full", expires: now + 3600_000 });
+  assert.ok(isOAuth(rec) && !isOAuth("atl_x") && !isOAuth(null));
+  assert.equal(needsRefresh(rec, now + 3500_000), false);
+  assert.equal(needsRefresh(rec, now + 3550_000), true);
+  assert.equal(needsRefresh("atl_x", now), false);
+  const next = tokenRecord(rec, { access_token: "ato_b" }, now);
+  assert.equal(next.refresh, "atr_a");
+  assert.equal(next.client, "atlc_1");
+  assert.throws(() => tokenRecord(base, {}, now), /without a token/);
+});
+
+test("oauthError: the RFC code and its description", () => {
+  assert.deepEqual(oauthError(400, '{"error":"invalid_grant","error_description":"Refresh token revoked"}'), { code: "invalid_grant", message: "Refresh token revoked" });
+  assert.deepEqual(oauthError(502, "<html>"), { code: null, message: "<html>" });
+});
+
+/** Runs the listener; resolves with { port, done } once it listens. */
+function listen(state, seconds = 20) {
+  const dir = mkdtempSync(join(tmpdir(), "atelier-listen-"));
+  const portFile = join(dir, "port");
+  const child = spawn("python3", ["-c", LISTENER_PY, state, portFile, String(seconds)]);
+  let out = "";
+  child.stdout.on("data", (d) => { out += d; });
+  const done = new Promise((resolve) => child.on("close", (code) => { rmSync(dir, { recursive: true, force: true }); resolve({ code, out, portFileLeft: existsSync(portFile) }); }));
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const poll = () => {
+      if (existsSync(portFile)) return resolve({ port: Number(readFileSync(portFile, "utf8")), done });
+      if (Date.now() - started > 5000) return reject(new Error("the listener didn't start"));
+      setTimeout(poll, 30);
+    };
+    poll();
+  });
+}
+
+const hasPython = spawnSync("python3", ["-c", "1"]).status === 0;
+
+test("LISTENER_PY: ignores what isn't its redirect, then prints the query", { skip: !hasPython }, async () => {
+  const { port, done } = await listen("st-1");
+  const get = (path) => fetch(`http://127.0.0.1:${port}${path}`).then(async (r) => ({ status: r.status, text: await r.text() }));
+  assert.equal((await get("/favicon.ico")).status, 404);
+  assert.equal((await get("/callback?code=c&state=other")).status, 404);
+  assert.equal((await get("/cancel")).status, 404);
+  const page = await get("/callback?code=c-1&state=st-1&iss=https%3A%2F%2Fatelier.example.com");
+  assert.equal(page.status, 200);
+  assert.match(page.text, /Signed in/);
+  const { code, out, portFileLeft } = await done;
+  assert.equal(code, 0);
+  assert.deepEqual(JSON.parse(out), { code: "c-1", state: "st-1", iss: "https://atelier.example.com" });
+  assert.equal(portFileLeft, false);
+});
+
+test("LISTENER_PY: cancel with the state, and escapes what the server said", { skip: !hasPython }, async () => {
+  const a = await listen("st-2");
+  assert.equal((await fetch(`http://127.0.0.1:${a.port}/cancel?state=st-2`)).status, 200);
+  assert.deepEqual(JSON.parse((await a.done).out), { error: "cancelled" });
+
+  const b = await listen("st-3");
+  const r = await fetch(`http://127.0.0.1:${b.port}/callback?state=st-3&error=access_denied&error_description=%3Cb%3Eno%3C%2Fb%3E`);
+  assert.match(await r.text(), /&lt;b&gt;no&lt;\/b&gt;/);
+  assert.deepEqual(JSON.parse((await b.done).out), { state: "st-3", error: "access_denied", error_description: "<b>no</b>" });
+});
+
+test("LISTENER_PY: gives up after its time", { skip: !hasPython }, async () => {
+  const { done } = await listen("st-4", 1);
+  assert.deepEqual(JSON.parse((await done).out), { error: "timeout" });
+});
+
+// ── ssh ──────────────────────────────────────────────────────────────────
+
+const CONN = { available: true, host: "ssh.example.test", port: 2222, hostKeys: ["ssh-ed25519 AAAAhost"] };
+
+test("knownHostsLines: [host]:port off 22", () => {
+  assert.deepEqual(knownHostsLines(CONN), ["[ssh.example.test]:2222 ssh-ed25519 AAAAhost"]);
+  assert.deepEqual(knownHostsLines({ ...CONN, port: 22 }), ["ssh.example.test ssh-ed25519 AAAAhost"]);
+});
+
+const hasKeygen = spawnSync("ssh-keygen", ["-?"]).error === undefined;
+
+test("SSH_SETUP_SH: writes the alias's folder and one Include line, keeps the rest and an existing key", { skip: !hasKeygen }, () => {
+  const home = mkdtempSync(join(tmpdir(), "atelier-home-"));
+  try {
+    spawnSync("mkdir", ["-p", join(home, ".ssh")]);
+    writeFileSync(join(home, ".ssh/config"), "Host other\n  HostName other.test\n");
+    const run = () => spawnSync("sh", ["-c", SSH_SETUP_SH, "setup", "atelier-work", CONN.host, String(CONN.port), knownHostsLines(CONN).join("\n"), "atelier-work-test"], { env: { ...process.env, HOME: home }, encoding: "utf8" });
+    assert.equal(run().status, 0);
+    const key = readFileSync(join(home, ".ssh/atelier-work/id_ed25519"), "utf8");
+    assert.equal(run().status, 0); // again: same key, still one Include
+    assert.equal(readFileSync(join(home, ".ssh/atelier-work/id_ed25519"), "utf8"), key);
+    assert.equal(readFileSync(join(home, ".ssh/config"), "utf8"), "Include ~/.ssh/atelier-work/config\n\nHost other\n  HostName other.test\n");
+    assert.equal(readFileSync(join(home, ".ssh/atelier-work/known_hosts"), "utf8"), "[ssh.example.test]:2222 ssh-ed25519 AAAAhost\n");
+    assert.match(readFileSync(join(home, ".ssh/atelier-work/config"), "utf8"), /^Host atelier-work\n  HostName ssh\.example\.test\n  Port 2222\n  IdentityFile ~\/\.ssh\/atelier-work\/id_ed25519\n  IdentitiesOnly yes\n/);
+    const g = spawnSync("ssh", ["-G", "-F", join(home, ".ssh/config"), "atelier-work"], { env: { ...process.env, HOME: home }, encoding: "utf8" });
+    assert.ok(sshMatches(parseSshG(g.stdout), CONN), g.stderr);
+    const fp = parseFingerprint(spawnSync("ssh-keygen", ["-l", "-E", "sha256", "-f", join(home, ".ssh/atelier-work/id_ed25519")], { encoding: "utf8" }).stdout);
+    assert.match(fp, /^SHA256:/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("parseFingerprint, keyRegistered: the server's SHA256 form, expired keys don't count", () => {
+  assert.equal(parseFingerprint("256 SHA256:abc+/12 me@host (ED25519)\n"), "SHA256:abc+/12");
+  assert.equal(parseFingerprint("nothing"), null);
+  const now = Date.parse("2026-06-01T00:00:00Z");
+  const keys = [{ fingerprint: "SHA256:a", expiresAt: "2026-01-01T00:00:00Z" }, { fingerprint: "SHA256:b", expiresAt: null }];
+  assert.equal(keyRegistered(keys, "SHA256:a", now), false);
+  assert.equal(keyRegistered(keys, "SHA256:b", now), true);
+  assert.equal(keyRegistered(null, "SHA256:b", now), false);
+});
+
+test("sshProblem: what to say and which fix", () => {
+  const s = { alias: "atelier-work" };
+  assert.equal(sshProblem({ ...s, state: "ok" }), null);
+  assert.equal(sshProblem({ ...s, state: "unknown" }), null);
+  assert.equal(sshProblem({ ...s, state: "no-gateway" }).fix, undefined);
+  assert.equal(sshProblem({ ...s, state: "no-host" }).fix, "setup");
+  assert.match(sshProblem({ ...s, state: "elsewhere", resolved: { hostname: "a.test", port: 22 }, host: "b.test", port: 2222 }).text, /a\.test:22.*b\.test:2222/);
+  assert.equal(sshProblem({ ...s, state: "no-key", keyPath: "~/.ssh/k" }).fix, "setup");
+  assert.equal(sshProblem({ ...s, state: "unregistered", keyPath: "~/.ssh/k" }).fix, "register");
 });

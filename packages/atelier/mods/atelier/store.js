@@ -1,10 +1,12 @@
 // Where the mod keeps things. Servers (name, url, ssh alias) are in Herdr's shared
 // state, which every copy of the mod (the panel, its dialogs) sees and re-renders on.
-// Tokens never go there (shared.json is world-readable): they are in
-// <app home>/data/atelier/tokens.json, mode 600, read on each request.
+// Credentials never go there (shared.json is world-readable): they are in
+// <app home>/data/atelier/tokens.json (folder 700, file 600), read on each request.
+// A credential is an API key (a string) or a browser sign-in (`{ kind: "oauth", ... }`,
+// see model.tokenRecord). Copies write it compare-and-swap, as several may renew it.
 
 import * as fs from "fs/promises";
-import { appHome, exec, setShared, shared } from "herdr";
+import { appHome, exec, setShared, shared, writeTextFile } from "herdr";
 
 const SERVERS = "atelier.servers";
 
@@ -22,37 +24,69 @@ export function saveServer(server, previous = server.name) {
 
 export async function removeServer(name) {
   setShared(SERVERS, servers().filter((s) => s.name !== name));
-  await writeTokens(name, null);
+  await setCredential(name, null);
 }
 
-const tokensDir = () => `${appHome()}/data/atelier`;
-const tokensFile = () => `${tokensDir()}/tokens.json`;
+export const dataDir = () => `${appHome()}/data/atelier`;
+const tokensFile = () => `${dataDir()}/tokens.json`;
 
-async function readTokens() {
+function parse(text) {
   try {
-    const all = JSON.parse(await fs.readFile(tokensFile(), "utf8"));
-    return all && typeof all === "object" ? all : {};
+    const all = JSON.parse(text);
+    return all && typeof all === "object" && !Array.isArray(all) ? all : {};
   } catch {
     return {};
   }
 }
 
-/** The server's API token, or null. */
-export async function token(name) {
-  return (await readTokens())[name] ?? null;
+const readText = () => fs.readFile(tokensFile(), "utf8").catch(() => null);
+
+/** The server's credential (an API key string or an OAuth record), or null. */
+export async function credential(name) {
+  return parse(await readText())[name] ?? null;
 }
 
-/** Sets (or with null removes) a server's token; `previous` moves it on a rename. */
-export async function writeTokens(name, value, previous = name) {
-  const all = await readTokens();
-  const keep = value ?? (previous !== name ? all[previous] : null);
-  delete all[previous];
-  if (keep) all[name] = keep;
-  else delete all[name];
-  const dir = tokensDir(), file = tokensFile();
+/** Makes the folder (700) and the file (600) before a credential is written to them. */
+async function makePrivate() {
+  const dir = dataDir(), file = tokensFile();
   await fs.mkdir(dir, { recursive: true });
-  // Created private before any token is written to it, and made private again after.
-  await exec("sh", ["-c", 'umask 077; [ -e "$1" ] || : > "$1"; chmod 700 "$0"', dir, file]).catch(() => null);
-  await fs.writeFile(file, `${JSON.stringify(all, null, 2)}\n`);
-  await exec("chmod", ["600", file]).catch(() => null);
+  await exec("sh", ["-c", 'umask 077; [ -e "$1" ] || : > "$1"; chmod 700 "$0"; chmod 600 "$1"', dir, file]).catch(() => null);
+}
+
+/** Changes the stored credentials with `change(all)`, retried when another copy wrote
+ *  in between. `change` returns false to write nothing. */
+async function update(change) {
+  await makePrivate();
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const before = await readText();
+    const all = parse(before);
+    if (change(all) === false) return;
+    try {
+      await writeTextFile(tokensFile(), `${JSON.stringify(all, null, 2)}\n`, before);
+      await exec("chmod", ["600", tokensFile()]).catch(() => null);
+      return;
+    } catch (e) {
+      if (attempt === 5) throw e;
+    }
+  }
+}
+
+/** Sets a server's credential (null removes it, undefined keeps it); `previous` is its
+ *  old name on a rename, which the credential moves from. */
+export async function setCredential(name, value, previous = name) {
+  await update((all) => {
+    const keep = value === undefined ? all[previous] : value;
+    if (previous !== name) delete all[previous];
+    if (keep) all[name] = keep;
+    else delete all[name];
+  });
+}
+
+/** Stores renewed tokens, unless the stored ones are no longer `from` (another copy renewed
+ *  or someone signed in again meanwhile). */
+export async function replaceCredential(name, from, next) {
+  await update((all) => {
+    if (all[name]?.refresh !== from.refresh) return false;
+    all[name] = next;
+  });
 }

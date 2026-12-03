@@ -4,14 +4,16 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, exec, layout, openOverlay, props, setShared, shared, spaces, theme, window } from "herdr";
+import { checking, layout, openOverlay, props, setShared, shared, spaces, theme, window } from "herdr";
 import * as api from "./api.js";
-import { attach, detach, listMachines, openSpace, resolveAlias } from "./machines.js";
-import { attachments, dockPath, dockShown, duration, machineSpaces, sandboxView, sortSandboxes, sshMatches, sshTarget } from "./model.js";
+import { attach, detach, listMachines, openSpace } from "./machines.js";
+import { attachments, dockPath, dockShown, duration, machineSpaces, sandboxView, sortSandboxes, sshProblem, sshTarget } from "./model.js";
+import { registerKey, setUpSsh, sshStatus } from "./ssh.js";
 import { servers } from "./store.js";
 import { button, icon, spinner, statusColor } from "./ui.js";
 
 const POLL_MS = 20000;
+const SSH_CHECK_MS = 10 * 60000;
 const AGENT_LABEL = { blocked: "needs you", done: "done", working: "working", idle: "idle" };
 
 export class Panel {
@@ -73,7 +75,8 @@ export class Panel {
     });
   }
 
-  /** One server's sandboxes; its ssh setup is checked once per address and alias. */
+  /** One server's sandboxes; its ssh setup is checked when its address or alias changes,
+   *  and every 10 minutes (a key expires, a config changes). */
   async load(server) {
     const entry = (this.data[server.name] ??= {});
     const key = `${server.url}|${server.alias}`;
@@ -81,14 +84,38 @@ export class Panel {
     try {
       entry.sandboxes = await api.sandboxes(server, { mine: this.mine });
       entry.error = null;
-      if (entry.check?.key !== key) {
+      entry.signIn = false;
+      if (entry.check?.key !== key || Date.now() - entry.check.at > SSH_CHECK_MS) {
         const connection = await api.connection(server);
-        const resolved = await resolveAlias(server.alias).catch(() => null);
-        entry.check = { key, connection, ok: connection?.available !== false && sshMatches(resolved, connection) };
+        const status = await sshStatus(server, connection);
+        entry.check = { key, at: Date.now(), connection, status, problem: sshProblem(status, server) };
       }
     } catch (e) {
       entry.error = e?.message ?? String(e);
+      entry.signIn = Boolean(e?.signIn);
     }
+  }
+
+  /** The ssh fix the server's warning offers: set it up, or add this computer's key. */
+  fixSsh(cx, server) {
+    const entry = this.data[server.name];
+    const check = entry?.check;
+    if (!check?.problem?.fix || entry.fixing) return;
+    entry.fixing = true;
+    entry.fixError = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        if (check.problem.fix === "register") await registerKey(server, check.status.keyPath);
+        else await setUpSsh(server, check.connection);
+        entry.check = null;
+        await this.load(server);
+      } catch (e) {
+        entry.fixError = e?.message ?? String(e);
+      }
+      entry.fixing = false;
+      cx.notify();
+    });
   }
 
   /** Runs one sandbox action, then reloads its server. `step(label)` updates the row. */
@@ -156,13 +183,13 @@ export class Panel {
     this.refresh(cx);
   }
 
-  openConsole(server, sb) {
-    const url = `${server.url}/sandboxes/${encodeURIComponent(sb.id)}`;
-    exec(window()?.platform === "linux" ? "xdg-open" : "open", [url]).catch(() => null);
+  openConsole(cx, server, sb) {
+    cx.open_url(`${server.url}/sandboxes/${encodeURIComponent(sb.id)}`);
   }
 
-  serverDialog(name) {
-    openOverlay({ mod: "atelier", props: { view: "server", ...(name ? { name } : {}) }, kind: "dialog", width: 520 });
+  serverDialog(name, { signIn = false } = {}) {
+    const props = { view: "server", ...(name ? { name } : {}), ...(signIn ? { signIn } : {}) };
+    openOverlay({ mod: "atelier", props, kind: "dialog", width: 520 });
   }
 
   spawnDialog(server) {
@@ -198,7 +225,7 @@ export class Panel {
   serverSection(t, server, attached) {
     const entry = this.data[server.name] ?? {};
     const host = server.url.replace(/^https?:\/\//, "");
-    const rows = entry.sandboxes ? sortSandboxes(entry.sandboxes) : null;
+    const rows = entry.signIn ? [] : entry.sandboxes ? sortSandboxes(entry.sandboxes) : null;
     const now = Date.now();
     return v_flex().flex_none()
       .child(h_flex().id(`srv-${server.name}`).h(34).px(12).gap(8).items_center().bg(t.chrome)
@@ -209,21 +236,27 @@ export class Panel {
         .child(div().id(`edit-${server.name}`).size(22).flex().items_center().justify_center().rounded(5).cursor_pointer()
           .hover((s) => s.bg(t.hover)).tooltip("Edit this server").on_click(() => this.serverDialog(server.name))
           .child(svg(icon("settings")).size(13).text_color(t.muted))))
-      .when(Boolean(entry.error), (el) => el.child(div().px(12).py(8).text_size(12).line_height("17px").text_color(t.blocked).child(entry.error)))
-      .when(Boolean(entry.check && !entry.check.ok), (el) => el.child(this.sshWarning(t, server, entry.check.connection)))
+      .when(Boolean(entry.error), (el) => el.child(h_flex().px(12).py(8).gap(8).items_center()
+        .child(div().flex_1().min_w(0).text_size(12).line_height("17px").text_color(t.blocked).child(entry.error))
+        .when(Boolean(entry.signIn), (el) => el.child(button(t, `signin-${server.name}`, "Sign in", () => this.serverDialog(server.name, { signIn: true }), { small: true, kind: "primary" })))))
+      .when(Boolean(!entry.error && entry.check?.problem), (el) => el.child(this.sshWarning(t, server, entry)))
       .when(rows === null && !entry.error, (el) => el.child(h_flex().px(12).py(10).gap(8).items_center().text_size(12).text_color(t.dim).child(spinner(t)).child("Loading")))
-      .when(rows?.length === 0, (el) => el.child(div().px(12).py(10).text_size(12).text_color(t.dim).child(this.mine ? "No sandboxes of yours" : "No sandboxes")))
+      .when(rows?.length === 0 && !entry.error, (el) => el.child(div().px(12).py(10).text_size(12).text_color(t.dim).child(this.mine ? "No sandboxes of yours" : "No sandboxes")))
       .children((rows ?? []).map((sb) => this.row(t, server, sandboxView(sb, now), attached[`${server.name}/${sb.id}`])));
   }
 
-  sshWarning(t, server, connection) {
-    const where = connection?.host ? ` (${connection.host}:${connection.port})` : "";
-    const text = connection?.available === false
-      ? "This server has no ssh gateway (it runs in local mode), so its sandboxes can't be opened here."
-      : `ssh ${server.alias} doesn't reach this server's gateway${where}, so Open can't connect. `
-        + `Run the setup from the console's Settings › SSH keys${connection?.alias ? "" : `, with the Host named ${server.alias}`}.`;
-    return div().mx(12).my(6).p(10).rounded(8).bg(t.blocked + "14").border_1().border_color(t.blocked + "40")
-      .text_size(11.5).line_height("16px").text_color(t.muted).child(text);
+  sshWarning(t, server, entry) {
+    const { problem, status } = entry.check;
+    const fix = problem.fix === "register" ? "Add this computer's key" : problem.fix === "setup" ? "Set up ssh" : null;
+    const what = problem.fix === "register"
+      ? `Adds the public half of ${status.keyPath} to your SSH keys on ${server.name}.`
+      : `Writes ~/.ssh/${server.alias}/ (a key unless one is there, the gateway's host key, a Host ${server.alias} block), puts its Include line at the top of ~/.ssh/config, and adds the key to your SSH keys on ${server.name}.`;
+    return v_flex().mx(12).my(6).p(10).gap(8).rounded(8).bg(t.blocked + "14").border_1().border_color(t.blocked + "40")
+      .child(div().text_size(11.5).line_height("16px").text_color(t.muted).child(`${problem.text}${problem.fix ? " Open needs it." : ""}`))
+      .when(Boolean(entry.fixError), (el) => el.child(div().text_size(11.5).line_height("16px").text_color(t.blocked).child(entry.fixError)))
+      .when(Boolean(fix), (el) => el.child(h_flex().gap(8).items_center()
+        .child(div().id(`fix-${server.name}`).tooltip(what).child(button(t, `fix-btn-${server.name}`, fix, (_e, cx) => this.fixSsh(cx, server), { small: true, disabled: Boolean(entry.fixing) })))
+        .when(Boolean(entry.fixing), (el) => el.child(spinner(t)))));
   }
 
   row(t, server, sb, machine) {
@@ -271,7 +304,7 @@ export class Panel {
       .when(running, (el) => el.child(b("pause", "Pause", (_e, cx) => this.pause(cx, server, sb, machine))))
       .when(Boolean(machine), (el) => el.child(b("detach", "Detach", (_e, cx) => this.act(cx, server, sb, "Detaching", () => detach(machine.name)))))
       .child(b("ssh", this.copied === key ? "Copied" : "Copy ssh", (_e, cx) => { cx.write_to_clipboard(ssh); this.copied = key; cx.notify(); }))
-      .child(b("console", "Console", () => this.openConsole(server, sb)))
+      .child(b("console", "Console", (_e, cx) => this.openConsole(cx, server, sb)))
       .child(b("destroy", confirming ? "Destroy it?" : "Destroy", (_e, cx) => this.destroy(cx, server, sb, machine), { kind: "danger" }));
   }
 

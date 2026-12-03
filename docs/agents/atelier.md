@@ -8,17 +8,26 @@ Our own mod (not a fork): Atelier sandboxes as Herdr machines. What it does for 
 |---|---|
 | `main.js` | Picks the view from `props().view`: none → `Panel`, `"server"` → `ServerDialog`, `"spawn"` → `SpawnDialog`. A `mod.open` copy (props `{overlay}` only) on a layout with an Atelier block runs `dockToggle()` and closes itself. |
 | `panel.js` | The list, its polling, the row actions (`act()` runs one at a time per sandbox and reloads its server). |
-| `server-dialog.js` | Add, edit, remove a server. Saving reads `/api/ssh-keys/connection` with the key, then `ssh -G <alias>`. |
+| `server-dialog.js` | Add, edit, remove a server. Sign in (or an API key), then `/api/ssh-keys/connection` names it and its alias; it is saved, then ssh is checked (`ssh.js`) and fixed on request. |
+| `auth.js` | The browser sign-in: discovery, `POST /oauth/register`, PKCE, the `LISTENER_PY` listener through `exec("python3")`, `cx.open_url`, the code exchange; `refresh`, `revoke`. |
+| `ssh.js` | `sshStatus` (alias → gateway, key file, registered on the server), `setUpSsh` (`SSH_SETUP_SH`, the console's setup), `registerKey` (`POST /api/ssh-keys`, type `uploaded`). |
 | `spawn-dialog.js` | Repo picker (`/api/github/repos`, `/api/github/repos/:owner/:name`), `POST /v1/sandboxes`, follows `/v1/jobs/:id/logs` and the sandbox, then attaches and opens. |
-| `api.js` | The HTTP calls. Every one sends `Authorization: Bearer <token>`. |
+| `api.js` | The HTTP calls, with `Authorization: Bearer`: the OAuth access token (renewed by `bearer()`/`renew()`) or an `atl_` key. A 401 is `ApiError.signIn`. |
 | `machines.js` | `hc machine ls/add/rm`, `ssh -G`, opening a space (pi from `knownAgents({on})`, else `command -v pi` there). |
-| `store.js` | Servers in shared `atelier.servers`; tokens in `<app home>/data/atelier/tokens.json` (dir 700, file 600). |
+| `store.js` | Servers in shared `atelier.servers`; credentials (a key string, or `{kind: "oauth", client, access, refresh, expires, token, revoke, resource, ...}`) in `<app home>/data/atelier/tokens.json` (dir 700, file 600), written compare-and-swap (`writeTextFile` with the text read). |
 | `model.js` | The pure rules, tested by `model.test.mjs` (`node --test packages/atelier/`). |
 | `ui.js` | Buttons, text fields, labels. Icons are `mods/workspace-chrome/*.svg` (shipped with Herdr) and `refresh.svg`. |
 
 ## Behavior to preserve
 
 - **Tokens never go in shared state**: `shared.json` is mode 644. `localStorage` would be private (`data/<mod>/store*.json`, 600) but is keyed by props, so a dialog doesn't see the panel's.
+- **Refresh tokens rotate, and a retired one presented again revokes the grant** (Atelier's rule; within 30 s of rotation it only answers `invalid_grant`). So: never keep a refresh token in memory across calls, read the file before renewing (`renew()`), one renewal per server per copy (`renewing`), store with `replaceCredential` (only if the file still holds the token renewed from). On `invalid_grant`, read the file again for 3 s (another copy may have won), then drop the credential: the panel shows Sign in.
+- **A 401 with an OAuth credential renews once and retries** (an access token can be revoked alone). A 401 after that, or with a key, is signed out.
+- **Register at each sign-in** (`registrationBody()`, redirect `http://127.0.0.1/callback`; the server accepts any loopback port). A client without a grant is swept after 30 days unused, so a stored client id could vanish; a fresh one never does.
+- **The sign-in checks `state` and `iss`** (`callbackResult`), sends `resource={base}` and `scope=full` (the HTTP API; `mcp` would be refused there). Signing in again or removing a server revokes the old grant (`auth.revoke`, refresh token).
+- **The listener** only answers its own `state` (also `/cancel`), writes its port to `data/atelier/signin-<state>.port` (the mod polls it; exec returns only at the end), gives up after 300 s, and removes the file. `session.cancel()` (Cancel, closing the dialog) stops it.
+- **The server dialog saves before the ssh check**: closing a dialog cancels its task, and the browser round trip is where people click elsewhere. The panel shows the same ssh warning and fix.
+- **`SSH_SETUP_SH` mirrors the console's `posixScript`** (`apps/console/src/lib/ssh-setup.ts` in Atelier): same folder, files and Include line. It keeps an existing key. A key generated here has no passphrase, like the console's.
 - **A sandbox's machine is found by its target** (`<id>@<alias>`, `attachments()`), not its name: people can rename machines in Herdr's settings.
 - **Pause and Destroy detach first.** Herdr reconnects to known machines, and an ssh connection to the gateway resumes a paused sandbox (seen: back to running ~20 s after an API pause). Detaching (`hc machine rm`) leaves the core, its spaces and terminals in the sandbox; adding it again brings the spaces back.
 - **Open always lists machines fresh** before `hc machine add`, and waits for Herdr to read the machine's layout (`machines()[i].layout` not `loading`) before deciding there is no space, else it would make a second one.
@@ -30,7 +39,14 @@ Our own mod (not a fork): Atelier sandboxes as Herdr machines. What it does for 
 - **`workspace.panels`**: the docked copy adds its block id once, as Power Tools' `project-search` does, so `tabs-names` restores it per space.
 - **No single command shows a panel tab** (`layout.select` and `layout.show` on the child leave the column hidden), hence `mod.open` + `dockToggle()`.
 
-## Tried and not tried
+## Tried and not tried (sign-in)
+
+- Live against a production Atelier 3.2: sign-in through the dialog (consent, Allow, saved with a `full` token, ssh `ok`), every route the mod calls answering 200 with the access token (GitHub repos included), and a renewal (new access and refresh token stored).
+- Against a fake server (`python3`, throwaway mods since removed): renewal before expiry, 401 → renew → retry, one renewal for two calls at once, another copy's renewal picked up, a retired refresh token → signed out and the credential dropped, cancel, a wrong `iss`, a declined consent, a server without OAuth; the panel's ssh warning and Signed out states (`herdr-app shot`).
+- Unit tests run the real listener (`python3`) and `SSH_SETUP_SH` (in a temporary `HOME`, checked with `ssh -G`).
+- Not tried: the dialog's waiting state on screen (Copy link, Cancel), **Set up ssh** and **Add this computer's key** on a real server and `~/.ssh`, an API-key server through the dialog, Linux.
+
+## Tried and not tried (sandboxes)
 
 - Tried live against a production Atelier server (driven from throwaway mods, then removed): the panel lists sandboxes with repo, branch, idle countdown and `attached`/`open`; Open on a running sandbox makes a space in its repo folder with pi, which reports `idle`; Pause (detach + API) stays paused; Open on the paused sandbox resumes, attaches and selects its space again; `mod.open atelier` shows the docked tab; both dialogs render (`herdr-app shot`).
 - Not tried by hand: clicks, typing and hovers (row expand, buttons, the Mine/All switch, picking a repo and a branch, saving or removing a server through the dialog), a whole spawn through the dialog, a dialog over the panel when it is itself a dialog, a server without an ssh gateway, and Linux (`xdg-open`).

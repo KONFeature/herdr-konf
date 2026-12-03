@@ -75,7 +75,7 @@ herdr-app do layout.switch '{"name":"herdr-konf"}'
 
 **Container buttons:** the palette's **Show / Hide Container Buttons** turns the DDEV / Docker Compose buttons on space rows, and their polling, on and off.
 
-**Atelier:** `Cmd+Shift+A` shows the panel (palette: **Atelier Sandboxes**). Its **+** adds a server: a short name, its address, an API key from its console, and the ssh Host its console's SSH setup wrote. Click a sandbox for **Open**, **Pause**, **Detach**, **Copy ssh**, **Console** and **Destroy**, or double-click it to open it. **Spawn** on a server picks a repo and a branch.
+**Atelier:** `Cmd+Shift+A` shows the panel (palette: **Atelier Sandboxes**). Its **+** adds a server: paste its address, **Sign in**, **Allow** in the browser. It names the server and finds its ssh Host, and sets ssh up when it isn't (or takes an API key, for servers before Atelier 3.2). Click a sandbox for **Open**, **Pause**, **Detach**, **Copy ssh**, **Console** and **Destroy**, or double-click it to open it. **Spawn** on a server picks a repo and a branch.
 
 **Sub-agents:** they show by themselves. Running and waiting runs stay listed. A finished run stays 5 minutes, a failed one 15, then it goes. Click a row to go to the terminal it belongs to. The chevron on the agent's row folds them.
 

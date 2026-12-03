@@ -33,9 +33,31 @@ export function aliasError(alias) {
   return null;
 }
 
-/** The alias to suggest: the server's own (newer servers name it), else `atelier-<name>`. */
+/** The alias to suggest: the server's own when it named one (servers before the setting
+ *  don't, and `atelier` is its default), else `atelier-<name>`. */
 export function suggestedAlias(connection, name) {
-  return connection?.alias || (name ? `atelier-${name}` : "atelier");
+  const own = connection?.alias;
+  if (own && own !== "atelier") return own;
+  return name ? `atelier-${name}` : own || "atelier";
+}
+
+const GENERIC_LABELS = new Set(["atelier", "www", "app", "console", "ssh", "api"]);
+
+/** A short name for a new server: its alias's end (`atelier-work` → `work`), else the
+ *  host's own name (`atelier.acme.dev` → `acme`); `-2`, `-3`… when taken. */
+export function suggestedName(connection, url, taken = []) {
+  const clean = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 13);
+  let base = "";
+  const alias = connection?.alias?.match(/^atelier[-_.](.+)$/i)?.[1];
+  if (alias) base = clean(alias);
+  if (!base) {
+    const host = String(url ?? "").replace(/^[a-z]+:\/\//i, "").split(/[/:]/)[0];
+    const labels = /^[\d.]+$/.test(host) || host === "localhost" ? [] : host.split(".").slice(0, -1).filter((l) => !GENERIC_LABELS.has(l));
+    base = clean(labels.at(-1)) || "atelier";
+  }
+  let name = base;
+  for (let i = 2; taken.includes(name); i++) name = `${base}-${i}`;
+  return name;
 }
 
 /** `ssh -G <alias>` output → the fields that matter. */
@@ -231,6 +253,205 @@ export function dockToggle(path) {
   return out;
 }
 
+// ── signing in (OAuth 2.1: authorization code, PKCE, a loopback redirect) ────────
+
+export const REDIRECT_PATH = "/callback";
+
+/** What `POST /oauth/register` gets: a public native client whose redirect is any port of
+ *  127.0.0.1 (the server allows another port than the registered one for loopback). */
+export function registrationBody() {
+  return {
+    client_name: "Herdr",
+    client_uri: "https://github.com/KONFeature/herdr-konf",
+    redirect_uris: [`http://127.0.0.1${REDIRECT_PATH}`],
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    token_endpoint_auth_method: "none",
+    application_type: "native",
+    software_id: "herdr-atelier",
+  };
+}
+
+/** Base64 → base64url without padding (PKCE, state). */
+export const base64url = (b64) => String(b64).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/** The discovery documents → the endpoints the mod uses, or an error line. */
+export function oauthEndpoints(resourceDoc, serverDoc, url) {
+  const s = serverDoc ?? {};
+  if (!s.authorization_endpoint || !s.token_endpoint) return { error: "This server has no browser sign-in (Atelier 3.2 added it). Use an API key." };
+  if (!s.registration_endpoint) return { error: "This server doesn't let apps register (no registration endpoint). Use an API key." };
+  if (s.code_challenge_methods_supported && !s.code_challenge_methods_supported.includes("S256")) return { error: "This server's sign-in lacks PKCE S256." };
+  return {
+    issuer: s.issuer ?? url,
+    resource: resourceDoc?.resource ?? url,
+    authorize: s.authorization_endpoint,
+    token: s.token_endpoint,
+    register: s.registration_endpoint,
+    revoke: s.revocation_endpoint ?? null,
+  };
+}
+
+/** The page the browser opens. The HTTP API is the server's root resource, `full` scope. */
+export function authorizeUrl(endpoints, { clientId, redirectUri, state, challenge }) {
+  const q = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    state,
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    scope: "full",
+    resource: endpoints.resource,
+  });
+  return `${endpoints.authorize}${endpoints.authorize.includes("?") ? "&" : "?"}${q}`;
+}
+
+/** What the loopback listener caught (the redirect's query) → `{ code }`, `{ cancelled }`
+ *  or `{ error }`. The state must be ours and the issuer the server's (RFC 9207). */
+export function callbackResult(query, { state, issuer }) {
+  if (!query || query.error === "timeout") return { error: "No answer from the browser in 5 minutes. Try again." };
+  if (query.error === "cancelled") return { cancelled: true };
+  if (query.state !== state) return { error: "The browser answered another sign-in. Try again." };
+  if (query.iss && issuer && query.iss !== issuer) return { error: `The answer came from ${query.iss}, not ${issuer}.` };
+  if (query.error === "access_denied") return { error: "Declined in the browser." };
+  if (query.error) return { error: query.error_description || query.error };
+  if (!query.code) return { error: "The browser came back without a code." };
+  return { code: query.code };
+}
+
+export const isOAuth = (cred) => Boolean(cred && typeof cred === "object" && cred.kind === "oauth");
+
+/** A token answer → the credential the mod stores (`expires` in ms). A refresh answer
+ *  without a refresh token keeps the old one. */
+export function tokenRecord(base, response, now = Date.now()) {
+  const r = response ?? {};
+  if (!r.access_token) throw new Error("The server answered without a token");
+  return {
+    kind: "oauth",
+    client: base.client,
+    issuer: base.issuer,
+    resource: base.resource,
+    token: base.token,
+    revoke: base.revoke ?? null,
+    access: r.access_token,
+    refresh: r.refresh_token ?? base.refresh ?? null,
+    scope: r.scope ?? base.scope ?? "full",
+    expires: now + (Number(r.expires_in) > 0 ? Number(r.expires_in) : 3600) * 1000,
+  };
+}
+
+/** Whether the access token is (nearly) expired: renew a minute early. */
+export const needsRefresh = (cred, now = Date.now(), margin = 60000) => isOAuth(cred) && !(cred.expires - now > margin);
+
+/** An OAuth error answer (`{error, error_description}`) → `{ code, message }`. */
+export function oauthError(status, text) {
+  let body = null;
+  try {
+    body = JSON.parse(text);
+  } catch {}
+  const code = typeof body?.error === "string" ? body.error : null;
+  const message = body?.error_description || code || String(text ?? "").trim().slice(0, 160) || `The server answered ${status}`;
+  return { code, message };
+}
+
+/** A Python program: listens once on 127.0.0.1 (a free port, written to argv[2]) for the
+ *  browser's redirect carrying argv[1] as its state, answers it with a short page and
+ *  prints the query as JSON. `/cancel?state=…` stops it; so does argv[3] seconds. */
+export const LISTENER_PY = String.raw`
+import html, http.server, json, os, sys, time, urllib.parse
+state, portfile, deadline = sys.argv[1], sys.argv[2], time.time() + float(sys.argv[3])
+result = {}
+PAGE = '<!doctype html><meta charset=utf-8><title>Herdr</title><body style="font:15px system-ui,sans-serif;margin:18vh auto;max-width:30em;padding:0 1em"><h2>%s</h2><p>%s</p>'
+class H(http.server.BaseHTTPRequestHandler):
+    timeout = 5
+    def log_message(self, *a): pass
+    def do_GET(self):
+        u = urllib.parse.urlsplit(self.path)
+        q = dict(urllib.parse.parse_qsl(u.query))
+        if q.get("state") != state:
+            return self.page(404, "Not found", "")
+        if u.path == "/cancel":
+            result.update(error="cancelled")
+            return self.page(200, "Cancelled", "")
+        if u.path == "/callback":
+            result.update(q)
+            if "code" in q:
+                return self.page(200, "Signed in", "Herdr has it. You can close this tab.")
+            return self.page(200, "Not signed in", q.get("error_description") or q.get("error") or "")
+        self.page(404, "Not found", "")
+    def page(self, code, title, text):
+        body = (PAGE % (html.escape(title), html.escape(text))).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+srv.timeout = 1
+with open(portfile + ".tmp", "w") as f:
+    f.write(str(srv.server_address[1]))
+os.replace(portfile + ".tmp", portfile)
+while not result and time.time() < deadline:
+    srv.handle_request()
+try:
+    os.remove(portfile)
+except OSError:
+    pass
+print(json.dumps(result or {"error": "timeout"}))
+`;
+
+// ── ssh: the setup the console's Settings › SSH keys writes ───────────────────
+
+/** `known_hosts` lines pinning the gateway's keys (`[host]:port` off port 22). */
+export function knownHostsLines(connection) {
+  const host = Number(connection.port) === 22 ? connection.host : `[${connection.host}]:${connection.port}`;
+  return (connection.hostKeys ?? []).map((key) => `${host} ${key}`);
+}
+
+/** A POSIX sh program writing ~/.ssh/<alias>/ as the console's setup does (a key, unless
+ *  one is there, known_hosts, a `Host <alias>` config) and one `Include` line at the top of
+ *  ~/.ssh/config (the old file kept as ~/.ssh/<alias>/config.backup).
+ *  Arguments: alias, host, port, known_hosts text, key comment. */
+export const SSH_SETUP_SH = String.raw`set -eu
+alias="$1" host="$2" port="$3" known="$4" comment="$5"
+dir="$HOME/.ssh/$alias"
+mkdir -p "$dir" && chmod 700 "$HOME/.ssh" "$dir"
+[ -f "$dir/id_ed25519" ] || ssh-keygen -q -t ed25519 -N "" -C "$comment" -f "$dir/id_ed25519"
+printf '%s\n' "$known" > "$dir/known_hosts"
+printf '%s\n' "Host $alias" "  HostName $host" "  Port $port" "  IdentityFile ~/.ssh/$alias/id_ed25519" \
+  "  IdentitiesOnly yes" "  UserKnownHostsFile ~/.ssh/$alias/known_hosts" "  StrictHostKeyChecking yes" > "$dir/config"
+touch "$HOME/.ssh/config" && chmod 600 "$HOME/.ssh/config"
+inc="Include ~/.ssh/$alias/config"
+if ! grep -qxF "$inc" "$HOME/.ssh/config"; then
+  cp "$HOME/.ssh/config" "$dir/config.backup"
+  { printf '%s\n\n' "$inc"; cat "$dir/config.backup"; } > "$HOME/.ssh/config"
+fi
+`;
+
+/** `ssh-keygen -l` output → `SHA256:…`, the form the server lists. */
+export function parseFingerprint(stdout) {
+  return String(stdout ?? "").match(/\bSHA256:[A-Za-z0-9+/]+/)?.[0] ?? null;
+}
+
+/** Whether one of the server's keys (`GET /api/ssh-keys`) is this one and still valid. */
+export function keyRegistered(keys, fingerprint, now = Date.now()) {
+  return (keys ?? []).some((k) => k.fingerprint === fingerprint && (!k.expiresAt || Date.parse(k.expiresAt) > now));
+}
+
+/** One line for each ssh state the panel and the dialog show (`ok` shows nothing). */
+export function sshProblem(status, server) {
+  const alias = status?.alias ?? server?.alias;
+  switch (status?.state) {
+    case "no-gateway": return { text: "This server has no ssh gateway (it runs in local mode), so its sandboxes can't be opened here." };
+    case "no-host": return { text: `ssh ${alias} doesn't reach this server's gateway yet.`, fix: "setup" };
+    case "elsewhere": return { text: `ssh ${alias} goes to ${status.resolved?.hostname}:${status.resolved?.port}, not this server's gateway (${status.host}:${status.port}).`, fix: "setup" };
+    case "no-key": return { text: `ssh ${alias} uses ${status.keyPath}, which isn't there.`, fix: "setup" };
+    case "unregistered": return { text: `This computer's key for ${alias} (${status.keyPath}) isn't one of your SSH keys on this server.`, fix: "register" };
+    default: return null;
+  }
+}
+
 /** An Atelier error body (`{error, message}`) or anything else → one line. */
 export function errorMessage(status, text) {
   let message = "";
@@ -240,7 +461,7 @@ export function errorMessage(status, text) {
   } catch {
     message = String(text ?? "").trim().slice(0, 200);
   }
-  if (status === 401) return "The server refused the token (401). Check or replace it.";
+  if (status === 401) return "Signed out: the server refused the token.";
   if (status === 403) return message ? `Not allowed: ${message}` : "Not allowed (403)";
   return message ? `${message} (${status})` : `The server answered ${status}`;
 }
