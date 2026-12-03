@@ -157,6 +157,13 @@
                           }
                         }
                       }
+                    },
+                    {
+                      "id": "atelier",
+                      "type": "block",
+                      "content": {
+                        "mod": "atelier"
+                      }
                     }
                   ],
                   "active": "files"

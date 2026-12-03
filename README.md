@@ -4,6 +4,7 @@ My [Herdr](https://herdr.dev) app setup, built on [Herdr Power Tools](https://gi
 
 - **Pinned spaces.** A pinned space keeps its row in the sidebar after it closes. Click the row to open it again in the same folder, under the same name and color.
 - **Sub-agents in the Agents list.** Runs started with [pi-subagents](https://github.com/nicobailon/pi-subagents) show under the agent that started them: what each one is doing, which finished, which failed and which is waiting on you.
+- **Atelier sandboxes as machines.** A panel lists the sandboxes of your [Atelier](https://github.com/KONFeature/atelier) servers. Spawn one from a repo, open it as a Herdr machine (its spaces, terminals and agents' status, like any ssh machine), pause, resume or destroy it.
 - **Questions count as blocked.** When Pi asks you something with [pi-ask-user](https://github.com/edlsh/pi-ask-user), Herdr marks the agent **Needs you**, plays its sound and posts its notification, the same as for a permission prompt.
 
 ![The sidebar: pinned spaces, and an agent with its sub-agent runs](preview.png)
@@ -14,6 +15,7 @@ My [Herdr](https://herdr.dev) app setup, built on [Herdr Power Tools](https://gi
 |---|---|---|
 | [`packages/spaces-sidebar`](packages/spaces-sidebar/RECIPE.md) | Power Tools' Spaces sidebar, plus pinned spaces, a switch for the container buttons, and space badges that turn red when a sub-agent needs you | herdr mod `spaces-sidebar` |
 | [`packages/mark-agents-unread`](packages/mark-agents-unread/RECIPE.md) | Power Tools' Agents list, plus a row for every sub-record an agent reports: pi-subagents runs, nested under their workflow | herdr mod `mark-agents-unread` |
+| [`packages/atelier`](packages/atelier/RECIPE.md) | Atelier sandboxes in a side panel: list, spawn, open as Herdr machines, pause, destroy | herdr mod `atelier` |
 | [`extensions/herdr-bridge.ts`](docs/agents/herdr-bridge.md) | Pi extension: reports pi-ask-user prompts as `blocked`, and foreground pi-subagents children as sub-records | Pi package (this repository) |
 | [`layouts/herdr-konf.json`](RECIPE.md) | My layout: a trimmed Power Tools layout with both mods above | herdr layout `herdr-konf` |
 | `keys.json`, `settings.json` | My key bindings and settings | copy what you want |
@@ -54,6 +56,12 @@ python3 "$pkg" install KONFeature/herdr-konf/packages/mark-agents-unread --yes
 
 Your shared state stays: folders, unread marks and pinned spaces live in Herdr's shared state, not in the mod folders.
 
+The Atelier panel is a mod of its own. Install it, then give it a block in your layout (see [its recipe](packages/atelier/RECIPE.md#built-from); the `herdr-konf` layout has one):
+
+```sh
+python3 "$pkg" install KONFeature/herdr-konf/packages/atelier --yes
+```
+
 To use my whole layout, install the rest of [Power Tools](https://github.com/stefanoginella/herdr-powertools#install) (`file-explorer`, `file-editor`, `git-panel`, `git-diff`, `project-search`, `go-to-file`, `back-and-forward`, `quick-actions`, `powertools-settings` and the `tabs-names` / `pane-names` clones from `hide-names`), then the root package:
 
 ```sh
@@ -66,6 +74,8 @@ herdr-app do layout.switch '{"name":"herdr-konf"}'
 **Pin a space:** right-click it → **Pin**, or run **Pin / Unpin Space** from the palette (Cmd+Shift+P) for the shown space. Close it and its row stays, dimmed, with a pin. Click the row (or right-click → **Reopen**) to open it again. Right-click → **Unpin** to let it go.
 
 **Container buttons:** the palette's **Show / Hide Container Buttons** turns the DDEV / Docker Compose buttons on space rows, and their polling, on and off.
+
+**Atelier:** `Cmd+Shift+A` shows the panel (palette: **Atelier Sandboxes**). Its **+** adds a server: a short name, its address, an API key from its console, and the ssh Host its console's SSH setup wrote. Click a sandbox for **Open**, **Pause**, **Detach**, **Copy ssh**, **Console** and **Destroy**, or double-click it to open it. **Spawn** on a server picks a repo and a branch.
 
 **Sub-agents:** they show by themselves. Running and waiting runs stay listed. A finished run stays 5 minutes, a failed one 15, then it goes. Click a row to go to the terminal it belongs to. The chevron on the agent's row folds them.
 
@@ -87,6 +97,7 @@ python3 scripts/sync-mods.py --watch     # copy packages/*/mods/* into ~/.config
 python3 scripts/sync-mods.py --layouts   # also copy layouts/herdr-konf.json
 npm test                                 # node --test: the extension's and the mods' pure logic
 herdr-app check ~/.config/herdr-app/mods/mark-agents-unread
+herdr-app check ~/.config/herdr-app/mods/atelier
 ```
 
 For Pi, install from the checkout instead of GitHub so `/reload` picks up your edits: `pi install /path/to/herdr-konf`.

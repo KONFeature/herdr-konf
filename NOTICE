@@ -22,6 +22,10 @@ derives these files from Herdr (https://herdr.dev, Apache-2.0):
 - docs/screenshots/ is adapted from Herdr Power Tools' screenshot kit
   (docs/screenshots/).
 
+packages/atelier/mods/atelier/refresh.svg is Lucide's `rotate-cw` icon
+(https://lucide.dev, ISC License, Copyright Lucide Contributors). The rest of
+packages/atelier/ is original to this repository.
+
 The Pi extension under extensions/ talks to pi-ask-user
 (https://github.com/edlsh/pi-ask-user) and pi-subagents
 (https://github.com/nicobailon/pi-subagents) through their public events and

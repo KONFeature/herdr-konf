@@ -1,0 +1,14 @@
+{
+  "place": "none",
+  "title": "Atelier",
+  "overlay": { "kind": "dialog", "width": 440, "height": 0.75 },
+  "palette": [
+    {
+      "title": "Atelier Sandboxes",
+      "command": "mod.open",
+      "args": { "name": "atelier" },
+      "group": "Atelier",
+      "words": "sandbox sandboxes remote spawn atelier"
+    }
+  ]
+}

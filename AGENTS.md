@@ -14,6 +14,7 @@ Herdr on every start). Read the parts you need before changing a mod: `## Mods`,
 |---|---|---|
 | `packages/spaces-sidebar/` | herdr-pkg package: fork of powertools' `spaces-sidebar` + pinned spaces, container toggle, badges that follow sub-agent records | `docs/agents/spaces-sidebar.md` |
 | `packages/mark-agents-unread/` | herdr-pkg package: fork of powertools' `mark-agents-unread` + OSC 7501 sub-record rows (pi-subagents runs) | `docs/agents/mark-agents-unread.md` |
+| `packages/atelier/` | herdr-pkg package: our own mod, Atelier sandboxes as Herdr machines (list, spawn, open, pause, destroy) | `docs/agents/atelier.md` |
 | `extensions/` | Pi extension `herdr-bridge.ts`: pi-ask-user prompts as `blocked`, foreground pi-subagents children as OSC 7501 records | `docs/agents/herdr-bridge.md` |
 | `layouts/herdr-konf.json` | My layout: a trimmed copy of powertools' layout using both forks | |
 | `keys.json`, `settings.json` | My keys and settings, as in my app home | |
