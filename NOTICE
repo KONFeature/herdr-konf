@@ -14,6 +14,9 @@ derives these files from Herdr (https://herdr.dev, Apache-2.0):
   Power Tools' `mark-agents-unread` mod, itself a modified copy of Herdr's `agents`
   mod. It adds rows for the OSC 7501 sub-records agents report, such as
   pi-subagents runs.
+- packages/tabs-names/mods/tabs-names/ is a modified copy of Herdr Power Tools'
+  `tabs-names` mod (from its `hide-names` package), itself a modified copy of
+  Herdr's `tabs` mod. It adds an Atelier button among the side panel buttons.
 - layouts/herdr-konf.json is a modified copy of Herdr Power Tools'
   `herdr-powertools` layout, itself a modified copy of Herdr's `main` layout.
 - scripts/sync-mods.py is adapted from Herdr Power Tools' docs/sync-mods.py, and
@@ -22,7 +25,8 @@ derives these files from Herdr (https://herdr.dev, Apache-2.0):
 - docs/screenshots/ is adapted from Herdr Power Tools' screenshot kit
   (docs/screenshots/).
 
-packages/atelier/mods/atelier/refresh.svg is Lucide's `rotate-cw` icon
+packages/atelier/mods/atelier/refresh.svg is Lucide's `rotate-cw` icon and
+packages/tabs-names/mods/tabs-names/atelier.svg is Lucide's `box` icon
 (https://lucide.dev, ISC License, Copyright Lucide Contributors). The rest of
 packages/atelier/ is original to this repository.
 

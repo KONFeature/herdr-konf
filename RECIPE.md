@@ -10,11 +10,11 @@ The `herdr-powertools` layout of [Herdr Power Tools](https://github.com/stefanog
 
 ## How it behaves
 
-As Power Tools' layout, plus what this repository's mods add: see [Spaces Sidebar (pinned spaces)](packages/spaces-sidebar/RECIPE.md), [Mark Agents Unread (with sub-agent runs)](packages/mark-agents-unread/RECIPE.md) and [Atelier](packages/atelier/RECIPE.md) (the panel's Atelier tab, `Cmd+Shift+A`). With the Pi extension installed, a Pi agent asking a question with pi-ask-user is shown as Needs you, with Herdr's blocked sound and notification.
+As Power Tools' layout, plus what this repository's mods add: see [Spaces Sidebar (pinned spaces)](packages/spaces-sidebar/RECIPE.md), [Mark Agents Unread (with sub-agent runs)](packages/mark-agents-unread/RECIPE.md), [Tabs Names (with an Atelier button)](packages/tabs-names/RECIPE.md) and [Atelier](packages/atelier/RECIPE.md) (the panel's Atelier tab: the tab bar's **Atelier**, or `Cmd+Shift+A`). With the Pi extension installed, a Pi agent asking a question with pi-ask-user is shown as Needs you, with Herdr's blocked sound and notification.
 
 ## Built from
 
-`layouts/herdr-konf.json`, a trimmed copy of Power Tools' `herdr-powertools.json`. Blocks: `spaces` → `spaces-sidebar`, `agents` → `mark-agents-unread` and `atelier` → `atelier` (this repository); `tabs` → `tabs-names`, the pane header `pane-names`, `files` → `file-explorer`, `changes` → `git-panel`, `search` and `search-keys` → `project-search`, `back-forward` → `back-and-forward`, `quick-actions-status` → `quick-actions` (Power Tools); `brand` and `sidebar-footer` → `workspace-chrome` and `status` → `workspace-status` (Herdr). The root has `link_handlers: ["editor-links"]`. `keys.json` is my whole key file.
+`layouts/herdr-konf.json`, a trimmed copy of Power Tools' `herdr-powertools.json`. Blocks: `spaces` → `spaces-sidebar`, `agents` → `mark-agents-unread`, `tabs` → `tabs-names` and `atelier` → `atelier` (this repository); the pane header `pane-names`, `files` → `file-explorer`, `changes` → `git-panel`, `search` and `search-keys` → `project-search`, `back-forward` → `back-and-forward`, `quick-actions-status` → `quick-actions` (Power Tools); `brand` and `sidebar-footer` → `workspace-chrome` and `status` → `workspace-status` (Herdr). The root has `link_handlers: ["editor-links"]`. `keys.json` is my whole key file.
 
 ## Watch out
 
@@ -22,4 +22,4 @@ Install the Power Tools mods named above first, or their blocks stay empty. The 
 
 ## Done when
 
-`layout.switch {name: "herdr-konf"}` shows the sidebar with Spaces and Agents, the tab bar's Files, Git and Search open their panel, and a pinned closed space shows dimmed in the Spaces sidebar.
+`layout.switch {name: "herdr-konf"}` shows the sidebar with Spaces and Agents, the tab bar's Files, Git, Search and Atelier open their panel, and a pinned closed space shows dimmed in the Spaces sidebar.

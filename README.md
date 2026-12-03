@@ -15,12 +15,13 @@ My [Herdr](https://herdr.dev) app setup, built on [Herdr Power Tools](https://gi
 |---|---|---|
 | [`packages/spaces-sidebar`](packages/spaces-sidebar/RECIPE.md) | Power Tools' Spaces sidebar, plus pinned spaces, a switch for the container buttons, and space badges that turn red when a sub-agent needs you | herdr mod `spaces-sidebar` |
 | [`packages/mark-agents-unread`](packages/mark-agents-unread/RECIPE.md) | Power Tools' Agents list, plus a row for every sub-record an agent reports: pi-subagents runs, nested under their workflow | herdr mod `mark-agents-unread` |
+| [`packages/tabs-names`](packages/tabs-names/RECIPE.md) | Power Tools' tab bar (from `hide-names`), plus an **Atelier** button beside Files, Search and Git | herdr mod `tabs-names` |
 | [`packages/atelier`](packages/atelier/RECIPE.md) | Atelier sandboxes in a side panel: list, spawn, open as Herdr machines, pause, destroy | herdr mod `atelier` |
 | [`extensions/herdr-bridge.ts`](docs/agents/herdr-bridge.md) | Pi extension: reports pi-ask-user prompts as `blocked`, and foreground pi-subagents children as sub-records | Pi package (this repository) |
-| [`layouts/herdr-konf.json`](RECIPE.md) | My layout: a trimmed Power Tools layout with both mods above | herdr layout `herdr-konf` |
+| [`layouts/herdr-konf.json`](RECIPE.md) | My layout: a trimmed Power Tools layout with the mods above | herdr layout `herdr-konf` |
 | `keys.json`, `settings.json` | My key bindings and settings | copy what you want |
 
-Both mods are **drop-in forks**: they keep Power Tools' mod names, so a layout that uses Power Tools' `spaces-sidebar` and `mark-agents-unread` picks them up unchanged. They follow Power Tools' changes through [`scripts/upstream.py`](#keeping-up-with-power-tools).
+The three forks are **drop-in**: they keep Power Tools' mod names, so a layout that uses Power Tools' `spaces-sidebar`, `mark-agents-unread` and `tabs-names` picks them up unchanged. They follow Power Tools' changes through [`scripts/upstream.py`](#keeping-up-with-power-tools).
 
 ## How Pi and Herdr talk
 
@@ -45,14 +46,17 @@ Then `/reload` (or restart) running Pi sessions. It needs Pi 1.7 or newer, and d
 
 ### The mods, with herdr-pkg
 
-Install [herdr-pkg](https://github.com/manastalukdar/herdr-pkg#install) first. If Power Tools' versions of the two mods are installed, remove them (herdr-pkg keeps a copy in `data/pkg/removed/`), then install these:
+Install [herdr-pkg](https://github.com/manastalukdar/herdr-pkg#install) first. If Power Tools' versions of the forked mods are installed, remove them (herdr-pkg keeps a copy in `data/pkg/removed/`; `--force` because your layout uses them, until the fork takes their place), then install these:
 
 ```sh
 pkg="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/pkg/pkg.py"
-python3 "$pkg" remove spaces-sidebar mark-agents-unread
+for m in spaces-sidebar mark-agents-unread tabs-names; do python3 "$pkg" remove "$m" --force; done
 python3 "$pkg" install KONFeature/herdr-konf/packages/spaces-sidebar --yes
 python3 "$pkg" install KONFeature/herdr-konf/packages/mark-agents-unread --yes
+python3 "$pkg" install KONFeature/herdr-konf/packages/tabs-names --yes
 ```
+
+Removing a mod unbinds the keys herdr-pkg installed with it, and installing the fork binds its own back. herdr-pkg may have recorded the whole `hide-names` package's keys with `tabs-names`: if `Cmd+Shift+H` (Hide Names) stops working, bind it again in `keys.json`.
 
 Your shared state stays: folders, unread marks and pinned spaces live in Herdr's shared state, not in the mod folders.
 
@@ -62,7 +66,7 @@ The Atelier panel is a mod of its own. Install it, then give it a block in your 
 python3 "$pkg" install KONFeature/herdr-konf/packages/atelier --yes
 ```
 
-To use my whole layout, install the rest of [Power Tools](https://github.com/stefanoginella/herdr-powertools#install) (`file-explorer`, `file-editor`, `git-panel`, `git-diff`, `project-search`, `go-to-file`, `back-and-forward`, `quick-actions`, `powertools-settings` and the `tabs-names` / `pane-names` clones from `hide-names`), then the root package:
+To use my whole layout, install the rest of [Power Tools](https://github.com/stefanoginella/herdr-powertools#install) (`file-explorer`, `file-editor`, `git-panel`, `git-diff`, `project-search`, `go-to-file`, `back-and-forward`, `quick-actions`, `powertools-settings` and the `pane-names` clone from `hide-names`), then the root package:
 
 ```sh
 python3 "$pkg" install KONFeature/herdr-konf --yes
@@ -75,7 +79,7 @@ herdr-app do layout.switch '{"name":"herdr-konf"}'
 
 **Container buttons:** the palette's **Show / Hide Container Buttons** turns the DDEV / Docker Compose buttons on space rows, and their polling, on and off.
 
-**Atelier:** `Cmd+Shift+A` shows the panel (palette: **Atelier Sandboxes**). Its **+** adds a server: paste its address, **Sign in**, **Allow** in the browser. It names the server and finds its ssh Host, and sets ssh up when it isn't (or takes an API key, for servers before Atelier 3.2). Click a sandbox for **Open**, **Pause**, **Detach**, **Copy ssh**, **Console** and **Destroy**, or double-click it to open it. **Spawn** on a server picks a repo and a branch.
+**Atelier:** the tab bar's **Atelier** button or `Cmd+Shift+A` shows the panel (palette: **Atelier Sandboxes**). Its **+** adds a server: paste its address, **Sign in**, **Allow** in the browser. It names the server and finds its ssh Host, and sets ssh up when it isn't (or takes an API key, for servers before Atelier 3.2). Click a sandbox for **Open**, **Pause**, **Detach**, **Copy ssh**, **Console** and **Destroy**, or double-click it to open it. **Spawn** on a server picks a repo and a branch.
 
 **Sub-agents:** they show by themselves. Running and waiting runs stay listed. A finished run stays 5 minutes, a failed one 15, then it goes. Click a row to go to the terminal it belongs to. The chevron on the agent's row folds them.
 
@@ -88,7 +92,7 @@ python3 scripts/upstream.py check            # which upstream commits touched th
 python3 scripts/upstream.py merge            # merge them, file by file (git merge-file)
 ```
 
-A file with conflicts gets `<<<<<<< konf` markers. Resolve them, then `python3 scripts/upstream.py merge --record`. Run `npm test` and `herdr-app check` on both mods before committing.
+A file with conflicts gets `<<<<<<< konf` markers. Resolve them, then `python3 scripts/upstream.py merge --record`. Run `npm test` and `herdr-app check` on the forked mods before committing.
 
 ## Development
 

@@ -21,7 +21,7 @@ Click a row for its actions: **Open**, **Pause** (running), **Detach** (opened),
 - **Pause** detaches the machine first, then pauses: Herdr reconnecting to a machine it knows would wake the sandbox through the gateway. **Open** adds it again, and its spaces come back. **Destroy** detaches it too.
 - **Spawn** sends the server what the console's repo card sends: it boots a prebuild of the branch (or of the repo, switched to the branch) when there is one, else clones the repo at boot and runs the setup it detected (`bun install`). Nothing new is baked. It runs in the server's default org, with the server's default image and resources. Closing the dialog leaves the sandbox booting; it shows in the panel.
 - The list reloads every 20 seconds while the panel is on screen, and when it comes back.
-- `Cmd+Shift+A` (palette: **Atelier Sandboxes**) shows the panel, and hides it when it shows. On a layout without an Atelier block it opens the panel as a dialog.
+- `Cmd+Shift+A` (palette: **Atelier Sandboxes**) shows the panel, and hides it when it shows. On a layout without an Atelier block it opens the panel as a dialog. With this repository's [`tabs-names`](../tabs-names/RECIPE.md), the tab bar has an **Atelier** button too.
 
 ## Adding a server
 
@@ -61,7 +61,7 @@ Install `mods/atelier/` and put a block for it in your layout. This repository's
 - Herdr's ssh goes through the server's gateway, which only production servers have. A sandbox paused by the server's idle rule while opened in Herdr is woken again by Herdr reconnecting: detach it, or pause it from the panel.
 - The sign-in (or API key) carries your rights on that server (the `full` scope). It sits in a file only your user can read.
 - Signing in needs `python3` on this computer (macOS has it with the developer tools git comes with).
-- Opening a sandbox switches to its space, and the panel goes with the space switch, like Files and Git. `Cmd+Shift+A` brings it back.
+- Opening a sandbox switches to its space, and the panel goes with the space switch, like Files and Git. The tab bar's **Atelier** (or `Cmd+Shift+A`) brings it back.
 - A sign-in ended elsewhere (Connected apps, or 90 days unused) shows as *Signed out* in its section, with **Sign in**.
 
 ## Done when

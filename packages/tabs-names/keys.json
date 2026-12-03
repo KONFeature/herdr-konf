@@ -1,0 +1,6 @@
+{
+  "global": {
+    "cmd-shift-e": "tabs-names.toggle-editor",
+    "ctrl-cmd-g": "tabs-names.toggle-git"
+  }
+}

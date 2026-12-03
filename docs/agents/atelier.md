@@ -36,7 +36,7 @@ Our own mod (not a fork): Atelier sandboxes as Herdr machines. What it does for 
 - **A closed copy cancels its tasks.** The panel lives in the layout, so its actions finish. A dialog's work stops when it closes: the spawn dialog says the sandbox keeps booting server-side.
 - **Spawn sends `repo.bake: false`**: with an image source the server still prefers a prebuild of the branch, then one of the repo switched to the branch; `bake: false` only replaces the last resort (a new prebuild) by a clone at boot. `metadata {name, repo, branch?}` is what the console's repo card sends.
 - **The folder**: `GET /v1/sandboxes/:id` has `bootedFrom.repoHeads` (clone paths), the list has `repos` only; `sandboxView()` takes the first, else `/home/dev/<repo name>`, else `/home/dev`.
-- **`workspace.panels`**: the docked copy adds its block id once, as Power Tools' `project-search` does, so `tabs-names` restores it per space.
+- **`workspace.panels`**: the docked copy adds its block id once, as Power Tools' `project-search` does, so `tabs-names` restores it per space. This repository's `tabs-names` fork draws the tab bar's Atelier button from the same block (`docs/agents/tabs-names.md`).
 - **No single command shows a panel tab** (`layout.select` and `layout.show` on the child leave the column hidden), hence `mod.open` + `dockToggle()`.
 
 ## Tried and not tried (sign-in)

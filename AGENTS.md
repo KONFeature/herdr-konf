@@ -1,6 +1,6 @@
 # herdr-konf
 
-My [Herdr](https://herdr.dev) app setup, published: two mods forked from
+My [Herdr](https://herdr.dev) app setup, published: three mods forked from
 [herdr-powertools](https://github.com/stefanoginella/herdr-powertools), the layout and keys I use, and a
 Pi extension that tells Herdr more about what Pi is doing. Read `README.md` for what each part does.
 
@@ -13,10 +13,11 @@ Herdr on every start). Read the parts you need before changing a mod: `## Mods`,
 | Path | What it is | Notes |
 |---|---|---|
 | `packages/spaces-sidebar/` | herdr-pkg package: fork of powertools' `spaces-sidebar` + pinned spaces, container toggle, badges that follow sub-agent records | `docs/agents/spaces-sidebar.md` |
+| `packages/tabs-names/` | herdr-pkg package: fork of powertools' `tabs-names` (from `hide-names`) + an Atelier button among the panel buttons | `docs/agents/tabs-names.md` |
 | `packages/mark-agents-unread/` | herdr-pkg package: fork of powertools' `mark-agents-unread` + OSC 7501 sub-record rows (pi-subagents runs) | `docs/agents/mark-agents-unread.md` |
 | `packages/atelier/` | herdr-pkg package: our own mod, Atelier sandboxes as Herdr machines (list, spawn, open, pause, destroy) | `docs/agents/atelier.md` |
 | `extensions/` | Pi extension `herdr-bridge.ts`: pi-ask-user prompts as `blocked`, foreground pi-subagents children as OSC 7501 records | `docs/agents/herdr-bridge.md` |
-| `layouts/herdr-konf.json` | My layout: a trimmed copy of powertools' layout using both forks | |
+| `layouts/herdr-konf.json` | My layout: a trimmed copy of powertools' layout using the forks | |
 | `keys.json`, `settings.json` | My keys and settings, as in my app home | |
 | `upstream.json` | The powertools commit the forks were last merged with, and where each fork lives | |
 | `scripts/sync-mods.py` | Copies `packages/*/mods/*` (and with `--layouts` the layout) into the app home; `--watch`, `--check` | |
