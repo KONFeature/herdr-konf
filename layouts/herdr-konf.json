@@ -164,6 +164,13 @@
                       "content": {
                         "mod": "atelier"
                       }
+                    },
+                    {
+                      "id": "librechat",
+                      "type": "block",
+                      "content": {
+                        "mod": "librechat"
+                      }
                     }
                   ],
                   "active": "files"

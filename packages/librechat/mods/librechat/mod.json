@@ -1,0 +1,14 @@
+{
+  "place": "none",
+  "title": "LibreChat",
+  "overlay": { "kind": "dialog", "width": 480, "height": 0.8 },
+  "palette": [
+    {
+      "title": "LibreChat Agents",
+      "command": "mod.open",
+      "args": { "name": "librechat" },
+      "group": "LibreChat",
+      "words": "chat agents librechat assistant ask ai"
+    }
+  ]
+}

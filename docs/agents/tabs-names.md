@@ -9,12 +9,16 @@ A fork of the `tabs-names` mod of herdr-powertools (from its `hide-names` packag
 - Like Search, the button follows the block, not `workspace.panels`. `syncPanel()` restores a space's panel child only if it is in `workspace.panels`; the Atelier panel adds `atelier` there on init (`listPanel()` in `packages/atelier/mods/atelier/panel.js`).
 - Hide names: the label is a fixed word.
 
+## The LibreChat button
+
+The same, for the `librechat` mod: `librechat` is true when `panel-body` has a child `librechat` whose `content.mod` is `librechat`, and `panelButton("librechat", "LibreChat", "mods/tabs-names/librechat.svg")` follows Atelier. Two lines in `main.js`, plus `librechat.svg` (Lucide `message-square`, ISC, credited in `NOTICE`). The LibreChat panel adds `librechat` to `workspace.panels` on init (`listPanel()` in `packages/librechat/mods/librechat/panel.js`).
+
 ## Behavior to preserve
 
-- The button shows only with the Atelier block, so the fork is Power Tools' tab bar for anyone without it.
-- `Cmd+Shift+A` (the Atelier mod's own toggle) and this button do the same thing; keep them in step if either changes.
+- Each button shows only with its block, so the fork is Power Tools' tab bar for anyone without them.
+- `Cmd+Shift+A` (the Atelier mod's own toggle) and `Cmd+Shift+C` (LibreChat's) do what their buttons do; keep them in step if either changes.
 
 ## Tried and not tried
 
-- Tried live (`herdr-app shot`): the button after Git, and highlighted with the panel open on the Atelier tab, after running the two commands its click runs.
+- Tried live (`herdr-app shot`): the button after Git, and highlighted with the panel open on the Atelier tab, after running the two commands its click runs. The LibreChat button after Atelier, highlighted with the LibreChat panel shown by `mod.open librechat`.
 - Not tried by hand (pointer): the click itself, and its hover.
