@@ -55,10 +55,12 @@ export async function attach(server, sandboxId) {
 }
 
 /** Forgets the machine here. Its core, terminals and spaces stay in the sandbox and come
- *  back when it is added again. */
+ *  back when it is added again. True when it removed one, false when hc didn't know it. */
 export async function detach(machine) {
   const r = await hc(["machine", "rm", machine]);
-  if (r.code !== 0 && !/no machine|not found|unknown/i.test(hcError(r))) throw new Error(hcError(r));
+  if (r.code === 0) return true;
+  if (/no machine|not found|unknown/i.test(hcError(r))) return false;
+  throw new Error(hcError(r));
 }
 
 const wait = (cx, ms) => new Promise((resolve) => cx.timer.after(ms, () => resolve()));

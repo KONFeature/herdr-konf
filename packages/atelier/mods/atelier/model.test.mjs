@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  aliasError, attachments, defaultOrgId, dockPath, dockShown, dockToggle, duration, errorMessage, filterRepos, lastLine,
+  aliasError, attachments, defaultOrgId, detachGone, disconnectedSandboxes, dockPath, dockShown, dockToggle, duration, errorMessage, filterRepos, lastLine,
   machineName, machineSpaces,
   normalizeUrl, parseSshG, parseTarget, repoParts, sandboxView, serverNameError, sortSandboxes, spawnRequest,
   sshMatches, sshTarget, suggestedAlias,
@@ -82,6 +82,45 @@ test("machine names, targets and attachments", () => {
   ];
   assert.deepEqual(Object.keys(attachments(machines, servers)).sort(), ["home/def", "work/abc"]);
   assert.equal(attachments(machines, servers)["home/def"].name, "renamed");
+});
+
+test("disconnectedSandboxes: saved servers' machines that aren't connected", () => {
+  const servers = [{ name: "work", alias: "atelier-work" }, { name: "home", alias: "atelier-home" }];
+  const machines = [
+    { name: "work-up", target: "up@atelier-work", state: "connected" },
+    { name: "work-gone", target: "gone@atelier-work", state: "unreachable" },
+    { name: "home-wait", target: "wait@atelier-home", state: "connecting" },
+    { name: "vps", target: "vps", state: "unreachable" },
+    { name: "other", target: "x@somewhere", state: "unreachable" },
+  ];
+  assert.deepEqual(disconnectedSandboxes(machines, servers).map((c) => [c.server.name, c.sandboxId, c.machine]),
+    [["work", "gone", "work-gone"], ["home", "wait", "home-wait"]]);
+  assert.deepEqual(disconnectedSandboxes(null, servers), []);
+});
+
+test("detachGone: only a 404 detaches, and only what was removed is reported", async () => {
+  const servers = [{ name: "work", alias: "atelier-work" }];
+  const m = (id, state = "unreachable") => ({ name: `work-${id}`, target: `${id}@atelier-work`, state });
+  const answers = {
+    gone: { status: 404 }, // destroyed, or no longer yours: detach
+    paused: null, // the server has it: keep
+    signedout: { status: 401 }, offline: { status: 0 }, broken: { status: 502 }, // unsure: keep
+    raced: { status: 404 }, // another copy detached it first
+    busy: { status: 404 }, // being opened from the panel: leave it
+  };
+  const asked = [], detached = [];
+  const done = await detachGone(
+    [m("up", "connected"), ...Object.keys(answers).map((id) => m(id))],
+    servers,
+    {
+      lookup: async (server, id) => { asked.push(id); if (answers[id]) throw answers[id]; return { id, status: "paused" }; },
+      detach: async (name) => { detached.push(name); return name !== "work-raced"; },
+      skip: (c) => c.sandboxId === "busy",
+    },
+  );
+  assert.deepEqual(asked, ["gone", "paused", "signedout", "offline", "broken", "raced"]);
+  assert.deepEqual(detached, ["work-gone", "work-raced"]);
+  assert.deepEqual(done.map((c) => c.machine), ["work-gone"]);
 });
 
 test("machineSpaces: the most urgent status of the machine's spaces", () => {

@@ -101,6 +101,35 @@ export function attachments(machines, servers) {
   return out;
 }
 
+/** Machines of saved servers that aren't connected. A sandbox destroyed elsewhere (the
+ *  console, the MCP) leaves its machine unreachable, and Herdr keeps trying it. */
+export function disconnectedSandboxes(machines, servers) {
+  const byAlias = new Map(servers.map((s) => [s.alias, s]));
+  const out = [];
+  for (const m of machines ?? []) {
+    if (m.state === "connected") continue;
+    const t = parseTarget(m.target);
+    const server = t && byAlias.get(t.alias);
+    if (server) out.push({ server, sandboxId: t.sandboxId, machine: m.name });
+  }
+  return out;
+}
+
+/** Detaches the machines whose sandbox their server no longer has, and returns them.
+ *  Only a 404 counts: Atelier answers it for a sandbox you can no longer reach too, and its
+ *  ssh refuses those as well. A sign-in problem, a network error or a 5xx leaves the
+ *  machine. `lookup(server, id)` rejects with `{ status }`; `detach(name)` says whether it
+ *  removed one (another copy may have); `skip(candidate)` leaves a sandbox being worked on. */
+export async function detachGone(machines, servers, { lookup, detach, skip = () => false }) {
+  const done = [];
+  for (const c of disconnectedSandboxes(machines, servers)) {
+    if (skip(c)) continue;
+    const gone = await lookup(c.server, c.sandboxId).then(() => false, (e) => e?.status === 404);
+    if (gone && (await detach(c.machine))) done.push(c);
+  }
+  return done;
+}
+
 const URGENCY = { blocked: 4, done: 3, working: 2, idle: 1 };
 
 /** The spaces Herdr shows on a machine and their most urgent agent status. */

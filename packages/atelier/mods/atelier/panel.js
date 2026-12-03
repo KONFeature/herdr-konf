@@ -4,16 +4,17 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, layout, openOverlay, props, setShared, shared, spaces, theme, window } from "herdr";
+import { checking, layout, machines as liveMachines, notify, openOverlay, props, setShared, shared, spaces, theme, window } from "herdr";
 import * as api from "./api.js";
 import { attach, detach, listMachines, openSpace } from "./machines.js";
-import { attachments, dockPath, dockShown, duration, machineSpaces, sandboxView, sortSandboxes, sshProblem, sshTarget } from "./model.js";
+import { attachments, detachGone, dockPath, dockShown, duration, machineSpaces, sandboxView, sortSandboxes, sshProblem, sshTarget } from "./model.js";
 import { registerKey, setUpSsh, sshStatus } from "./ssh.js";
 import { servers } from "./store.js";
 import { button, icon, spinner, statusColor } from "./ui.js";
 
 const POLL_MS = 20000;
 const SSH_CHECK_MS = 10 * 60000;
+const SWEEP_MS = 60000;
 const AGENT_LABEL = { blocked: "needs you", done: "done", working: "working", idle: "idle" };
 
 export class Panel {
@@ -29,6 +30,8 @@ export class Panel {
     this.refreshing = false;
     this.lastRefresh = 0;
     this.wasShown = false;
+    this.lastSweep = 0;
+    this.sweeping = false;
     if (checking()) return;
     this.listPanel();
     cx.timer.every(3000, (cx) => this.tick(cx));
@@ -57,6 +60,33 @@ export class Panel {
     if (shown && (stale || !this.wasShown || Date.now() - this.lastRefresh > POLL_MS)) this.refresh(cx);
     else if (this.confirm && Date.now() > this.confirm.until) { this.confirm = null; cx.notify(); }
     this.wasShown = shown;
+    if (!this.sweeping && Date.now() - this.lastSweep > SWEEP_MS) this.sweep(cx);
+  }
+
+  /** Detaches the machines of sandboxes destroyed elsewhere (`detachGone`), every minute,
+   *  hidden too (a copy lives on while its block is in the layout). It asks hc only when
+   *  Herdr knows a remote machine, and the server only about machines not connected. */
+  sweep(cx) {
+    this.lastSweep = Date.now();
+    if (!liveMachines().some((m) => m.name)) return;
+    this.sweeping = true;
+    cx.spawn(async (cx) => {
+      try {
+        const done = await detachGone(await listMachines(), servers(), {
+          lookup: api.sandbox,
+          detach,
+          skip: (c) => Boolean(this.busy[`${c.server.name}/${c.sandboxId}`]),
+        });
+        for (const c of done) {
+          notify({ title: `Detached ${c.machine}`, body: `Its sandbox is gone from ${c.server.name}: destroyed, or no longer yours to reach.`, level: "info" });
+        }
+        if (done.length) {
+          this.machines = await listMachines().catch(() => this.machines);
+          cx.notify();
+        }
+      } catch {}
+      this.sweeping = false;
+    });
   }
 
   refresh(cx) {

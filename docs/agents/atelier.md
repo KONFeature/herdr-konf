@@ -7,7 +7,7 @@ Our own mod (not a fork): Atelier sandboxes as Herdr machines. What it does for 
 | File | What it does |
 |---|---|
 | `main.js` | Picks the view from `props().view`: none → `Panel`, `"server"` → `ServerDialog`, `"spawn"` → `SpawnDialog`. A `mod.open` copy (props `{overlay}` only) on a layout with an Atelier block runs `dockToggle()` and closes itself. |
-| `panel.js` | The list, its polling, the row actions (`act()` runs one at a time per sandbox and reloads its server). |
+| `panel.js` | The list, its polling, the row actions (`act()` runs one at a time per sandbox and reloads its server), and `sweep()`: detaching sandboxes destroyed elsewhere. |
 | `server-dialog.js` | Add, edit, remove a server. Sign in (or an API key), then `/api/ssh-keys/connection` names it and its alias; it is saved, then ssh is checked (`ssh.js`) and fixed on request. |
 | `auth.js` | The browser sign-in: discovery, `POST /oauth/register`, PKCE, the `LISTENER_PY` listener through `exec("python3")`, `cx.open_url`, the code exchange; `refresh`, `revoke`. |
 | `ssh.js` | `sshStatus` (alias → gateway, key file, registered on the server), `setUpSsh` (`SSH_SETUP_SH`, the console's setup), `registerKey` (`POST /api/ssh-keys`, type `uploaded`). |
@@ -30,6 +30,7 @@ Our own mod (not a fork): Atelier sandboxes as Herdr machines. What it does for 
 - **`SSH_SETUP_SH` mirrors the console's `posixScript`** (`apps/console/src/lib/ssh-setup.ts` in Atelier): same folder, files and Include line. It keeps an existing key. A key generated here has no passphrase, like the console's.
 - **A sandbox's machine is found by its target** (`<id>@<alias>`, `attachments()`), not its name: people can rename machines in Herdr's settings.
 - **Pause and Destroy detach first.** Herdr reconnects to known machines, and an ssh connection to the gateway resumes a paused sandbox (seen: back to running ~20 s after an API pause). Detaching (`hc machine rm`) leaves the core, its spaces and terminals in the sandbox; adding it again brings the spaces back.
+- **A sandbox destroyed elsewhere is detached by `sweep()`** (`detachGone` in `model.js`): every 60 s, hidden too (a copy lives while its block is in the layout, from its first showing), skipped when `machines()` has no remote machine. Only machines of saved servers that `hc machine ls` doesn't show `connected` are looked up, and only a 404 detaches: Atelier answers it for a sandbox you can no longer reach too, and its ssh refuses those. 401, network errors and 5xx leave the machine. A sandbox busy in the panel is skipped. `detach()` returns whether hc removed it, so two copies sweeping notify once.
 - **Open always lists machines fresh** before `hc machine add`, and waits for Herdr to read the machine's layout (`machines()[i].layout` not `loading`) before deciding there is no space, else it would make a second one.
 - **`hc machine add` runs through `exec("hc")`** with a 4 minute timeout: `hc()` has no timeout option and a first `--install` copies ~9 MB.
 - **Polling only while shown**: the panel copy stays alive hidden in the stack. `shown()` walks `layout()` (`dockShown()`) and reads `window()?.visible`. A server whose `url|alias` changed reloads on the next 3 s tick, once (`entry.tried`).
@@ -38,6 +39,12 @@ Our own mod (not a fork): Atelier sandboxes as Herdr machines. What it does for 
 - **The folder**: `GET /v1/sandboxes/:id` has `bootedFrom.repoHeads` (clone paths), the list has `repos` only; `sandboxView()` takes the first, else `/home/dev/<repo name>`, else `/home/dev`.
 - **`workspace.panels`**: the docked copy adds its block id once, as Power Tools' `project-search` does, so `tabs-names` restores it per space. This repository's `tabs-names` fork draws the tab bar's Atelier button from the same block (`docs/agents/tabs-names.md`).
 - **No single command shows a panel tab** (`layout.select` and `layout.show` on the child leave the column hidden), hence `mod.open` + `dockToggle()`.
+
+## Tried and not tried (detaching destroyed sandboxes)
+
+- Seen live before the sweep existed: a sandbox destroyed from the console leaves its machine `unreachable` (target `<id>@<alias>`), and Herdr reports `Permission denied` from the gateway until it's removed.
+- `detachGone` run from a throwaway mod with the real lookup and `hc`, on made-up machine names for two destroyed sandboxes: both servers answered 404, `hc` didn't know the names, nothing was reported. Unit tests cover 200, 401, 0, 502, a race and a busy sandbox.
+- Not seen: the notification, or the sweep itself removing a machine. One was removed within a minute of its sandbox's destroy, but it may have been the panel's own Destroy.
 
 ## Tried and not tried (sign-in)
 
