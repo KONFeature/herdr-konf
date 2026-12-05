@@ -10,7 +10,7 @@ The `herdr-powertools` layout of [Herdr Power Tools](https://github.com/stefanog
 
 ## How it behaves
 
-As Power Tools' layout, plus what this repository's mods add: see [Spaces Sidebar (pinned spaces)](packages/spaces-sidebar/RECIPE.md), [Mark Agents Unread (with sub-agent runs)](packages/mark-agents-unread/RECIPE.md), [Tabs Names (with Atelier and LibreChat buttons)](packages/tabs-names/RECIPE.md), [Atelier](packages/atelier/RECIPE.md) (the panel's Atelier tab: the tab bar's **Atelier**, or `Cmd+Shift+A`) and [LibreChat](packages/librechat/RECIPE.md) (the panel's LibreChat tab: the tab bar's **LibreChat**, or `Cmd+Shift+C`). With the Pi extension installed, a Pi agent asking a question with pi-ask-user is shown as Needs you, with Herdr's blocked sound and notification.
+As Power Tools' layout, plus what this repository's mods add: see [Spaces Sidebar (pinned spaces)](packages/spaces-sidebar/RECIPE.md), [Mark Agents Unread (with sub-agent runs)](packages/mark-agents-unread/RECIPE.md), [Tabs Names (with Atelier and LibreChat buttons)](packages/tabs-names/RECIPE.md), [Atelier](packages/atelier/RECIPE.md) (the panel's Atelier tab: the tab bar's **Atelier**, or `Cmd+Shift+A`) and [LibreChat](packages/librechat/RECIPE.md) (the panel's LibreChat tab: the tab bar's **LibreChat**, or `Cmd+Shift+C`). With the Pi extension installed, a Pi agent asking a question with pi-ask-user, or waiting on a focused pi-interactive-shell overlay you drive, is shown as Needs you, with Herdr's blocked sound and notification.
 
 ## Built from
 

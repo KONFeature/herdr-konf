@@ -6,7 +6,7 @@ My [Herdr](https://herdr.dev) app setup, built on [Herdr Power Tools](https://gi
 - **Sub-agents in the Agents list.** Runs started with [pi-subagents](https://github.com/nicobailon/pi-subagents) show under the agent that started them: what each one is doing, which finished, which failed and which is waiting on you.
 - **Atelier sandboxes as machines.** A panel lists the sandboxes of your [Atelier](https://github.com/KONFeature/atelier) servers. Spawn one from a repo, open it as a Herdr machine (its spaces, terminals and agents' status, like any ssh machine), pause, resume or destroy it.
 - **LibreChat agents in a side panel.** Chat with the agents of your [LibreChat](https://www.librechat.ai) servers beside your terminals: answers stream in with the tools the agent calls, conversations continue on the server, and an answer that comes while you look elsewhere gets a notification.
-- **Questions count as blocked.** When Pi asks you something with [pi-ask-user](https://github.com/edlsh/pi-ask-user), Herdr marks the agent **Needs you**, plays its sound and posts its notification, the same as for a permission prompt.
+- **Questions count as blocked.** When Pi asks you something with [pi-ask-user](https://github.com/edlsh/pi-ask-user), Herdr marks the agent **Needs you**, plays its sound and posts its notification, the same as for a permission prompt. So does a [pi-interactive-shell](https://github.com/nicobailon/pi-interactive-shell) overlay that has the focus and waits for you to type.
 
 ![The sidebar: pinned spaces, and an agent with its sub-agent runs](preview.png)
 
@@ -19,7 +19,7 @@ My [Herdr](https://herdr.dev) app setup, built on [Herdr Power Tools](https://gi
 | [`packages/tabs-names`](packages/tabs-names/RECIPE.md) | Power Tools' tab bar (from `hide-names`), plus **Atelier** and **LibreChat** buttons beside Files, Search and Git | herdr mod `tabs-names` |
 | [`packages/atelier`](packages/atelier/RECIPE.md) | Atelier sandboxes in a side panel: list, spawn, open as Herdr machines, pause, destroy | herdr mod `atelier` |
 | [`packages/librechat`](packages/librechat/RECIPE.md) | LibreChat agents in a side panel: pick an agent, chat, see its tool calls, stop, come back to recent chats | herdr mod `librechat` |
-| [`extensions/herdr-bridge.ts`](docs/agents/herdr-bridge.md) | Pi extension: reports pi-ask-user prompts as `blocked`, and foreground pi-subagents children as sub-records | Pi package (this repository) |
+| [`extensions/herdr-bridge.ts`](docs/agents/herdr-bridge.md) | Pi extension: reports pi-ask-user prompts and focused interactive shells as `blocked`, and foreground pi-subagents children as sub-records | Pi package (this repository) |
 | [`layouts/herdr-konf.json`](RECIPE.md) | My layout: a trimmed Power Tools layout with the mods above | herdr layout `herdr-konf` |
 | `keys.json`, `settings.json` | My key bindings and settings | copy what you want |
 
@@ -34,7 +34,7 @@ Herdr learns what an agent is doing from the [OSC 7501 program status](https://w
 
 Herdr's own Agents list only shows terminals. The `mark-agents-unread` fork draws these records under their agent, and a `blocked` record (a child's question the parent left unanswered) moves the agent to **Needs you**.
 
-pi-ask-user announces its prompts on Pi's event bus (`herdr:blocked`) but nothing turned that into a terminal status. The bridge does, through Pi's own blocked reporting, so Herdr treats a question like a permission prompt.
+pi-ask-user announces its prompts on Pi's event bus (`herdr:blocked`) but nothing turned that into a terminal status. The bridge does, through Pi's own blocked reporting, so Herdr treats a question like a permission prompt. It does the same while a pi-interactive-shell overlay you drive has the focus: that tool returns as soon as the overlay opens, so Pi's turn ends and Herdr would otherwise show it as done.
 
 ## Install
 

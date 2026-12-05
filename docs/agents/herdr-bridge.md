@@ -1,9 +1,10 @@
 # Herdr bridge (Pi extension)
 
-Makes the Herdr desktop app (herdr-app and the `hc` CLI of herdr-core) see two things that Pi alone does not report:
+Makes the Herdr desktop app (herdr-app and the `hc` CLI of herdr-core) see three things that Pi alone does not report:
 
 1. A `pi-ask-user` prompt as a **blocked** agent (kind `question`).
 2. **Foreground** `pi-subagents` children as OSC 7501 sub-records (`subagents-fg/<run>.<index>`).
+3. A focused `pi-interactive-shell` overlay that the user drives as a **blocked** agent (kind `question`).
 
 Load it with `pi -e <repo>/extensions/herdr-bridge.ts` (Pi loads `.ts` directly), or list it in Pi's `extensions` setting.
 
@@ -11,9 +12,11 @@ Load it with `pi -e <repo>/extensions/herdr-bridge.ts` (Pi loads `.ts` directly)
 
 | File | Role |
 | --- | --- |
-| `extensions/herdr-bridge.ts` | Default export `function (pi: ExtensionAPI)`. Event wiring, blocker overlay, record bookkeeping and timers. |
+| `extensions/herdr-bridge.ts` | Default export `function (pi: ExtensionAPI)`. Event wiring, blocker overlays (`createBlocker`), record bookkeeping, timers and the shell poll. |
 | `extensions/program-status.ts` | Pure helpers: sanitizing and base64 encoding, record ids, state/message mapping, record and clear sequences, extraction of children from `subagent` tool details, gating. No Pi imports. |
 | `extensions/program-status.test.ts` | `node:test` tests for the helpers. Run `node --test extensions/` (Node 22.18+ strips TS types; keep tests free of Pi imports). |
+| `extensions/shell-focus.ts` | Pure helpers for feature 3: which overlay an `interactive_shell` call opens and who drives it, reading the overlay state from pi-interactive-shell's coordinator, and `ShellWatch`. No Pi imports. |
+| `extensions/shell-focus.test.ts` | `node:test` tests for those helpers. |
 
 ## Feature 1: ask_user blocked bridge
 
@@ -43,10 +46,21 @@ Foreground `pi-subagents` runs are not reported by `pi-subagents` (it reports ba
 - Finished records are cleared 5 minutes later (unref'd timer, cancelled if the child works again). All are cleared on `session_shutdown`. All current records are re-sent on `SIGCONT` (Pi clears records on Ctrl+Z).
 - Gating matches `pi-subagents`: `ctx.hasUI`, `ctx.mode === "tui"`, stdout is a TTY, `TERM !== "dumb"`, `PI_PROGRAM_STATUS !== "0"`. Otherwise the feature is inert.
 
+## Feature 3: interactive shell waiting on the user
+
+pi-interactive-shell 0.18 returns from `interactive_shell` right after opening its overlay, so Pi's turn ends and Herdr showed `done` while the shell waited for the user. The bridge reports Pi as blocked (`question`, message `Interactive shell waiting for input`) while the overlay is open, focused, and driven by the user. It uses a second blocker overlay, made the same way as feature 1's, so both can be open at once (Pi keeps one blocked source per overlay).
+
+- pi-interactive-shell has no focus event. Its coordinator lives on `globalThis.__piInteractiveShellCoordinatorV1` (kept there to survive `/reload`); the bridge polls `isOverlayOpen()` and `isOverlayFocused()` every 500 ms (unref'd interval, started on `session_start` when `ctx.hasUI`, stopped on `session_shutdown`). Without the coordinator, or if a method throws, the overlay counts as closed.
+- Who drives an overlay is set when it opens. If an `interactive_shell` call is running (from `tool_execution_start`), it takes that call's mode: no mode or `interactive` -> user, `hands-free` or `dispatch` -> agent. Calls with `sessionId`, `background: true` or `mode: "monitor"` open no overlay and are ignored. An overlay opened with no call running (`/spawn`, the spawn shortcut) is the user's.
+- `interactive-shell:update` events switch the driver: `user-takeover` -> user, `agent-resumed` -> agent (hands-free only; pi-interactive-shell sends no event for a dispatch takeover).
+- `tool_execution_end` of `interactive_shell` polls once before forgetting the call, so a call that opened nothing cannot hand its mode to a later overlay.
+- Ignored on purpose: whether the program in the shell is actually waiting (a busy command in a focused interactive overlay also counts), and the exit countdown (blocked until the overlay closes).
+
 ## Behavior to preserve
 
 - Never write the root record; always go through `ui.custom(..., { blocked })`.
-- The blocker overlay must stay `nonCapturing` and invisible, and its refcount must never go negative.
+- The blocker overlays must stay `nonCapturing` and invisible: the shell overlay must keep its focus while one is open. The ask refcount must never go negative.
+- Feature 3 reads pi-interactive-shell's coordinator and never calls anything that changes it.
 - Never put task or prompt text in a record.
 - Keep id segments within 32 characters and `.` only as separator.
 - Write only on change; clear timers must stay `unref()`'d.
@@ -54,10 +68,13 @@ Foreground `pi-subagents` runs are not reported by `pi-subagents` (it reports ba
 
 ## Testing
 
-- `node --test extensions/`: 13 tests pass.
+- `node --test extensions/`: 22 tests pass (13 program-status, 9 shell-focus).
 - Load check: `pi -e <repo>/extensions/herdr-bridge.ts --no-session --model anthropic/claude-haiku-5-5 --thinking low -p "say ok"` prints `ok` with no extension error.
 - End-to-end in a herdr-core terminal (`hc run --bg --json --no-notify --name konf-bridge-test --cwd <tmp> -- pi -e <repo>/extensions/herdr-bridge.ts --no-session ...`):
   - After asking for an `ask_user` call, `hc get --json` showed `"status":{"app":"pi","kind":"question","msg":"Waiting for user response","state":"blocked"}`. `hc keys ... enter` answered the prompt (the overlay received the key) and the status went to `working`, then `done`.
   - After a foreground `subagent` call (scout, async false), `records` held `"subagents-fg/<12 chars>.0":{"app":"pi-subagents","msg":"Running","state":"working","title":"scout"}` and then `{"msg":"Finished","state":"done",...}`.
   - `hc kill` and `hc rm` cleaned the terminal up.
-- Not covered by an automated run: the 5-minute clear timer, `SIGCONT` resend, the error/detached paths (covered only by helper unit tests), and nested/overlapping blocked events.
+- End-to-end for feature 3, same setup (pi-interactive-shell 0.18.0):
+  - After an `interactive_shell` call `{ command: "cat" }`: `blocked` with `Interactive shell waiting for input`. `Alt+Shift+F` (unfocus) -> `done`, again (focus) -> `blocked`. Typed keys still reached `cat`. Cancelling the session from the `Ctrl+Q` menu -> `done`.
+  - After `{ command: "cat", mode: "hands-free" }`: `done` while the agent drives. A typed key (takeover) -> `blocked`, `Ctrl+G` (back to the agent) -> not blocked.
+- Not covered by an automated run: the 5-minute clear timer, `SIGCONT` resend, the error/detached paths (covered only by helper unit tests), nested/overlapping blocked events, an `ask_user` prompt over a focused shell, and shells opened with `/spawn` or `attach`.

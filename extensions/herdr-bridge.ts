@@ -13,33 +13,32 @@ import {
   runIdOf,
   type ChildSnapshot,
 } from "./program-status.ts";
+import { SHELL_BLOCKED_LABEL, SHELL_TOOL, ShellWatch, readOverlayState } from "./shell-focus.ts";
 
 const DEFAULT_BLOCKED_LABEL = "Waiting for user response";
+const SHELL_POLL_MS = 500;
 
 interface BlockedEvent {
   active?: boolean;
   label?: string;
 }
 
-export default function herdrBridge(pi: ExtensionAPI) {
-  let latestCtx: ExtensionContext | undefined;
-
-  // ---------------------------------------------------------------------------
-  // Feature 1: pi-ask-user "herdr:blocked" -> Pi's own blocked status.
-  // An invisible, non-capturing overlay carries `blocked`, so Pi's reporter owns the root record.
-  // ---------------------------------------------------------------------------
-  let blockedDepth = 0;
-  let releaseBlocker: (() => void) | undefined;
+/**
+ * Reports Pi as blocked through an invisible, non-capturing overlay that carries `blocked`,
+ * so Pi's reporter owns the root record. Each blocker is its own blocked source in Pi.
+ */
+function createBlocker(getCtx: () => ExtensionContext | undefined) {
+  let release: (() => void) | undefined;
   let releaseRequested = false;
 
-  const openBlocker = (label: string) => {
-    const ctx = latestCtx;
+  const open = (label: string) => {
+    const ctx = getCtx();
     if (!ctx || !ctx.hasUI) return;
     releaseRequested = false;
     try {
       const shown = ctx.ui.custom<void>(
         (_tui, _theme, _keybindings, done) => {
-          releaseBlocker = () => done();
+          release = () => done();
           if (releaseRequested) done();
           return { render: () => [], invalidate() {} };
         },
@@ -51,39 +50,51 @@ export default function herdrBridge(pi: ExtensionAPI) {
       );
       // RPC/headless UIs return undefined: nothing was opened.
       if (shown === undefined) {
-        releaseBlocker = undefined;
+        release = undefined;
         return;
       }
       shown.catch(() => {});
     } catch {
-      releaseBlocker = undefined;
+      release = undefined;
     }
   };
 
-  const closeBlocker = () => {
-    const release = releaseBlocker;
-    releaseBlocker = undefined;
+  const close = () => {
+    const done = release;
+    release = undefined;
     releaseRequested = true;
     try {
-      release?.();
+      done?.();
     } catch {
       // The UI is already gone.
     }
   };
 
+  return { open, close };
+}
+
+export default function herdrBridge(pi: ExtensionAPI) {
+  let latestCtx: ExtensionContext | undefined;
+
+  // ---------------------------------------------------------------------------
+  // Feature 1: pi-ask-user "herdr:blocked" -> Pi's own blocked status.
+  // ---------------------------------------------------------------------------
+  const askBlocker = createBlocker(() => latestCtx);
+  let blockedDepth = 0;
+
   const resetBlocker = () => {
     blockedDepth = 0;
-    closeBlocker();
+    askBlocker.close();
   };
 
   pi.events.on("herdr:blocked", (data: unknown) => {
     const event = (data ?? {}) as BlockedEvent;
     if (event.active === true) {
       blockedDepth++;
-      if (blockedDepth === 1) openBlocker(event.label?.trim() || DEFAULT_BLOCKED_LABEL);
+      if (blockedDepth === 1) askBlocker.open(event.label?.trim() || DEFAULT_BLOCKED_LABEL);
     } else if (event.active === false && blockedDepth > 0) {
       blockedDepth--;
-      if (blockedDepth === 0) closeBlocker();
+      if (blockedDepth === 0) askBlocker.close();
     }
   });
 
@@ -166,17 +177,56 @@ export default function herdrBridge(pi: ExtensionAPI) {
     }
   };
 
+  // ---------------------------------------------------------------------------
+  // Feature 3: a focused pi-interactive-shell overlay the user drives -> blocked.
+  // pi-interactive-shell has no focus event, so its global coordinator is polled.
+  // ---------------------------------------------------------------------------
+  const shellBlocker = createBlocker(() => latestCtx);
+  const shellWatch = new ShellWatch();
+  let shellBlocked = false;
+  let shellPoll: ReturnType<typeof setInterval> | undefined;
+
+  const syncShell = () => {
+    const blocked = shellWatch.update(readOverlayState());
+    if (blocked === shellBlocked) return;
+    shellBlocked = blocked;
+    if (blocked) shellBlocker.open(SHELL_BLOCKED_LABEL);
+    else shellBlocker.close();
+  };
+
+  const startShellWatch = (ctx: ExtensionContext) => {
+    if (!ctx.hasUI || shellPoll) return;
+    shellPoll = setInterval(syncShell, SHELL_POLL_MS);
+    shellPoll.unref();
+  };
+
+  const stopShellWatch = () => {
+    if (shellPoll) clearInterval(shellPoll);
+    shellPoll = undefined;
+    shellBlocked = false;
+    shellBlocker.close();
+  };
+
+  pi.events.on("interactive-shell:update", (data: unknown) => {
+    if (!shellPoll) return;
+    syncShell(); // see the overlay open before its driver changes
+    shellWatch.controlChanged((data as { status?: unknown } | undefined)?.status);
+    syncShell();
+  });
+
   pi.on("session_start", (_event, ctx) => {
     latestCtx = ctx;
     startReporting(ctx);
+    startShellWatch(ctx);
   });
 
   pi.on("tool_call", (_event, ctx) => {
     latestCtx = ctx;
   });
 
-  pi.on("tool_execution_start", (_event, ctx) => {
+  pi.on("tool_execution_start", (event, ctx) => {
     latestCtx = ctx;
+    if (event.toolName === SHELL_TOOL) shellWatch.callStarted(event.toolCallId, event.args);
   });
 
   pi.on("tool_execution_update", (event) => {
@@ -188,6 +238,11 @@ export default function herdrBridge(pi: ExtensionAPI) {
   });
 
   pi.on("tool_execution_end", (event) => {
+    if (event.toolName === SHELL_TOOL) {
+      if (shellPoll) syncShell(); // the call's overlay is open by now, or never opened
+      shellWatch.callEnded(event.toolCallId);
+      return;
+    }
     if (!reporting || event.toolName !== "subagent") return;
     const details = (event.result as { details?: unknown } | undefined)?.details;
     if (!isSubagentDetails(details) || isBackgroundDetails(details)) {
@@ -205,6 +260,7 @@ export default function herdrBridge(pi: ExtensionAPI) {
 
   pi.on("session_shutdown", () => {
     resetBlocker();
+    stopShellWatch();
     stopReporting();
     latestCtx = undefined;
   });
