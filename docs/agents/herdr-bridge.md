@@ -1,10 +1,11 @@
 # Herdr bridge (Pi extension)
 
-Makes the Herdr desktop app (herdr-app and the `hc` CLI of herdr-core) see three things that Pi alone does not report:
+Makes the Herdr desktop app (herdr-app and the `hc` CLI of herdr-core) see four things that Pi alone does not report:
 
 1. A `pi-ask-user` prompt as a **blocked** agent (kind `question`).
 2. **Foreground** `pi-subagents` children as OSC 7501 sub-records (`subagents-fg/<run>.<index>`).
 3. A focused `pi-interactive-shell` overlay that the user drives as a **blocked** agent (kind `question`).
+4. A Steery session that waits on its person as a **blocked** agent (kind `question`), from the Steery panel's list.
 
 Load it with `pi -e <repo>/extensions/herdr-bridge.ts` (Pi loads `.ts` directly), or list it in Pi's `extensions` setting.
 
@@ -17,6 +18,8 @@ Load it with `pi -e <repo>/extensions/herdr-bridge.ts` (Pi loads `.ts` directly)
 | `extensions/program-status.test.ts` | `node:test` tests for the helpers. Run `node --test extensions/` (Node 22.18+ strips TS types; keep tests free of Pi imports). |
 | `extensions/shell-focus.ts` | Pure helpers for feature 3: which overlay an `interactive_shell` call opens and who drives it, reading the overlay state from pi-interactive-shell's coordinator, and `ShellWatch`. No Pi imports. |
 | `extensions/shell-focus.test.ts` | `node:test` tests for those helpers. |
+| `extensions/steery-needs.ts` | Pure helpers for feature 4: where the Steery panel's `needs.json` is, and the label it gives this session. No Pi imports. |
+| `extensions/steery-needs.test.ts` | `node:test` tests for those helpers. |
 
 ## Feature 1: ask_user blocked bridge
 
@@ -56,11 +59,21 @@ pi-interactive-shell 0.18 returns from `interactive_shell` right after opening i
 - `tool_execution_end` of `interactive_shell` polls once before forgetting the call, so a call that opened nothing cannot hand its mode to a later overlay.
 - Ignored on purpose: whether the program in the shell is actually waiting (a busy command in a focused interactive overlay also counts), and the exit countdown (blocked until the overlay closes).
 
+## Feature 4: a Steery session waiting on its person
+
+Steery's pi extension reports to Steery, not to Herdr, so a pi tab whose Steery session raised a request kept Herdr's `working` or `done`. The Steery panel (`packages/steery`, see `docs/agents/steery.md`) writes `<app home>/data/steery/needs.json`: `{ at, sessions: { <external id>: label } }`, the sessions on this computer whose standing is `needs_human`, labeled with their newest open request.
+
+- Started on `session_start` when `ctx.hasUI` and `HC_TERMINAL_ID` is set (a Herdr terminal); stopped on `session_shutdown`. Polls the file every 3 s (unref'd interval).
+- pi's session id (`ctx.sessionManager.getSessionId()`) is Steery's `external_id` for pi.
+- Listed: a third blocker, `Steery: <label>`; a new label closes and reopens it. A list older than 90 s (the panel writes it again every 30 s) counts as empty: Herdr closed, or the panel stopped.
+- The app home is `HERDR_APP_HOME`, else `~/.config/herdr-app`.
+
 ## Behavior to preserve
 
 - Never write the root record; always go through `ui.custom(..., { blocked })`.
 - The blocker overlays must stay `nonCapturing` and invisible: the shell overlay must keep its focus while one is open. The ask refcount must never go negative.
 - Feature 3 reads pi-interactive-shell's coordinator and never calls anything that changes it.
+- Feature 4 only reads `needs.json`; a stale list never blocks.
 - Never put task or prompt text in a record.
 - Keep id segments within 32 characters and `.` only as separator.
 - Write only on change; clear timers must stay `unref()`'d.
@@ -68,7 +81,8 @@ pi-interactive-shell 0.18 returns from `interactive_shell` right after opening i
 
 ## Testing
 
-- `node --test extensions/`: 22 tests pass (13 program-status, 9 shell-focus).
+- `node --test extensions/`: 24 tests pass (13 program-status, 9 shell-focus, 2 steery-needs).
+- Feature 4, live: a session waiting on its person (`needs_human`, one open request) opened in a Herdr tab with `pi --session <id>`; `hc get --json` showed `"status":{"app":"pi","kind":"question","msg":"Steery: <the request's title>","state":"blocked"}`.
 - Load check: `pi -e <repo>/extensions/herdr-bridge.ts --no-session --model anthropic/claude-haiku-5-5 --thinking low -p "say ok"` prints `ok` with no extension error.
 - End-to-end in a herdr-core terminal (`hc run --bg --json --no-notify --name konf-bridge-test --cwd <tmp> -- pi -e <repo>/extensions/herdr-bridge.ts --no-session ...`):
   - After asking for an `ask_user` call, `hc get --json` showed `"status":{"app":"pi","kind":"question","msg":"Waiting for user response","state":"blocked"}`. `hc keys ... enter` answered the prompt (the overlay received the key) and the status went to `working`, then `done`.

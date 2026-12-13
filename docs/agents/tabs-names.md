@@ -15,7 +15,7 @@ The same, for the `librechat` mod: `librechat` is true when `panel-body` has a c
 
 ## The Steery button
 
-The same, for the `steery` mod: `steery` is true when `panel-body` has a child `steery` whose `content.mod` is `steery`, and `panelButton("steery", "Steery", "mods/tabs-names/steery.svg")` follows LibreChat. Two lines in `main.js`, plus `steery.svg` (Lucide `ship-wheel`, ISC, credited in `NOTICE`). The Steery panel adds `steery` to `workspace.panels` on init (`listPanel()` in `packages/steery/mods/steery/panel.js`).
+The same, for the `steery` mod: `steery` is true when `panel-body` has a child `steery` whose `content.mod` is `steery`, and `panelButton("steery", steeryLabel, "mods/tabs-names/steery.svg")` follows LibreChat. `steeryLabel` is *Steery* with a count in the `blocked` color when shared `steery.asks` (the requests waiting on the person, which the Steery panel writes) is above 0. Five lines in `main.js`, plus `steery.svg` (Lucide `ship-wheel`, ISC, credited in `NOTICE`). The Steery panel adds `steery` to `workspace.panels` on init (`listPanel()` in `packages/steery/mods/steery/panel.js`).
 
 ## Behavior to preserve
 

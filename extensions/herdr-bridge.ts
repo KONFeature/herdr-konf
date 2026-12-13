@@ -14,6 +14,8 @@ import {
   type ChildSnapshot,
 } from "./program-status.ts";
 import { SHELL_BLOCKED_LABEL, SHELL_TOOL, ShellWatch, readOverlayState } from "./shell-focus.ts";
+import { readFile } from "node:fs/promises";
+import { NEEDS_POLL_MS, needsFile, needsLabel } from "./steery-needs.ts";
 
 const DEFAULT_BLOCKED_LABEL = "Waiting for user response";
 const SHELL_POLL_MS = 500;
@@ -214,10 +216,51 @@ export default function herdrBridge(pi: ExtensionAPI) {
     syncShell();
   });
 
+  // ---------------------------------------------------------------------------
+  // Feature 4: its Steery session waits on the person -> blocked. The Steery panel (this
+  // repository's `steery` mod) lists those sessions in needs.json; only in a Herdr terminal.
+  // ---------------------------------------------------------------------------
+  const steeryBlocker = createBlocker(() => latestCtx);
+  const steeryFile = needsFile(process.env);
+  let steeryLabel: string | null = null;
+  let steeryPoll: ReturnType<typeof setInterval> | undefined;
+  let steeryReading = false;
+
+  const syncSteery = async () => {
+    if (steeryReading) return;
+    steeryReading = true;
+    try {
+      const text = await readFile(steeryFile, "utf8").catch(() => null);
+      const label = needsLabel(text, latestCtx?.sessionManager.getSessionId(), Date.now());
+      if (label === steeryLabel) return;
+      if (steeryLabel) steeryBlocker.close();
+      steeryLabel = label;
+      if (label) steeryBlocker.open(label);
+    } catch {
+      // A stale context (a session switch under way): the next poll reads again.
+    } finally {
+      steeryReading = false;
+    }
+  };
+
+  const startSteeryWatch = (ctx: ExtensionContext) => {
+    if (!ctx.hasUI || !process.env.HC_TERMINAL_ID || steeryPoll) return;
+    steeryPoll = setInterval(() => void syncSteery(), NEEDS_POLL_MS);
+    steeryPoll.unref();
+  };
+
+  const stopSteeryWatch = () => {
+    if (steeryPoll) clearInterval(steeryPoll);
+    steeryPoll = undefined;
+    steeryLabel = null;
+    steeryBlocker.close();
+  };
+
   pi.on("session_start", (_event, ctx) => {
     latestCtx = ctx;
     startReporting(ctx);
     startShellWatch(ctx);
+    startSteeryWatch(ctx);
   });
 
   pi.on("tool_call", (_event, ctx) => {
@@ -261,6 +304,7 @@ export default function herdrBridge(pi: ExtensionAPI) {
   pi.on("session_shutdown", () => {
     resetBlocker();
     stopShellWatch();
+    stopSteeryWatch();
     stopReporting();
     latestCtx = undefined;
   });

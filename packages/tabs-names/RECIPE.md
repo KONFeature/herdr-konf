@@ -4,7 +4,7 @@ Herdr Power Tools' tab bar, with three more buttons among Files, Search and Git:
 
 ## What you see
 
-Everything [Power Tools' tab bar](https://github.com/stefanoginella/herdr-powertools/blob/main/packages/hide-names/RECIPE.md) shows: the space's tabs with their program icon and status, `+`, Editor, and Files, Search and Git when the layout has those panels. After Git, when the layout's side panel has an Atelier block, an **Atelier** button with a box glyph. After it, when the panel has a LibreChat block, a **LibreChat** button with a speech bubble. After it, when the panel has a Steery block, a **Steery** button with a ship's wheel. All are drawn like the others, and highlighted while the panel shows their tab.
+Everything [Power Tools' tab bar](https://github.com/stefanoginella/herdr-powertools/blob/main/packages/hide-names/RECIPE.md) shows: the space's tabs with their program icon and status, `+`, Editor, and Files, Search and Git when the layout has those panels. After Git, when the layout's side panel has an Atelier block, an **Atelier** button with a box glyph. After it, when the panel has a LibreChat block, a **LibreChat** button with a speech bubble. After it, when the panel has a Steery block, a **Steery** button with a ship's wheel, and a count of the requests that wait on you in Steery. All are drawn like the others, and highlighted while the panel shows their tab.
 
 ## How it behaves
 

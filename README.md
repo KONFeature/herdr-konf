@@ -6,8 +6,8 @@ My [Herdr](https://herdr.dev) app setup, built on [Herdr Power Tools](https://gi
 - **Sub-agents in the Agents list.** Runs started with [pi-subagents](https://github.com/nicobailon/pi-subagents) show under the agent that started them: what each one is doing, which finished, which failed and which is waiting on you.
 - **Atelier sandboxes as machines.** A panel lists the sandboxes of your [Atelier](https://github.com/KONFeature/atelier) servers. Spawn one from a repo, open it as a Herdr machine (its spaces, terminals and agents' status, like any ssh machine), pause, resume or destroy it.
 - **LibreChat agents in a side panel.** Chat with the agents of your [LibreChat](https://www.librechat.ai) servers beside your terminals: answers stream in with the tools the agent calls, conversations continue on the server, and an answer that comes while you look elsewhere gets a notification.
-- **Steery's control panel in a side panel.** See what your [Steery](https://steery.dev) sessions do and what waits on you. A session on this computer opens in a Herdr tab in one click, the headless `pi` runs Steery dispatched included.
-- **Questions count as blocked.** When Pi asks you something with [pi-ask-user](https://github.com/edlsh/pi-ask-user), Herdr marks the agent **Needs you**, plays its sound and posts its notification, the same as for a permission prompt. So does a [pi-interactive-shell](https://github.com/nicobailon/pi-interactive-shell) overlay that has the focus and waits for you to type.
+- **Steery's control panel in a side panel.** See what your [Steery](https://steery.dev) sessions do and what waits on you, with a notification and a count on the tab bar when Steery asks you something. A session on this computer opens in a Herdr tab in one click, the headless `pi` runs Steery dispatched included; any session can be followed live in a tab of its own. Send words to Steery or to one session, and snooze sessions, from the panel.
+- **Questions count as blocked.** When Pi asks you something with [pi-ask-user](https://github.com/edlsh/pi-ask-user), Herdr marks the agent **Needs you**, plays its sound and posts its notification, the same as for a permission prompt. So does a [pi-interactive-shell](https://github.com/nicobailon/pi-interactive-shell) overlay that has the focus and waits for you to type, and a pi whose Steery session waits on you.
 
 ![The sidebar: pinned spaces, and an agent with its sub-agent runs](preview.png)
 
@@ -20,8 +20,8 @@ My [Herdr](https://herdr.dev) app setup, built on [Herdr Power Tools](https://gi
 | [`packages/tabs-names`](packages/tabs-names/RECIPE.md) | Power Tools' tab bar (from `hide-names`), plus **Atelier**, **LibreChat** and **Steery** buttons beside Files, Search and Git | herdr mod `tabs-names` |
 | [`packages/atelier`](packages/atelier/RECIPE.md) | Atelier sandboxes in a side panel: list, spawn, open as Herdr machines, pause, destroy | herdr mod `atelier` |
 | [`packages/librechat`](packages/librechat/RECIPE.md) | LibreChat agents in a side panel: pick an agent, chat, see its tool calls, stop, come back to recent chats | herdr mod `librechat` |
-| [`packages/steery`](packages/steery/RECIPE.md) | Steery's control panel in a side panel: requests waiting on you, sessions by what they do, open a session in Herdr | herdr mod `steery` |
-| [`extensions/herdr-bridge.ts`](docs/agents/herdr-bridge.md) | Pi extension: reports pi-ask-user prompts and focused interactive shells as `blocked`, and foreground pi-subagents children as sub-records | Pi package (this repository) |
+| [`packages/steery`](packages/steery/RECIPE.md) | Steery's control panel in a side panel: requests waiting on you (notified), sessions by what they do or by workstream, open or follow a session in Herdr, send words, snooze | herdr mod `steery` |
+| [`extensions/herdr-bridge.ts`](docs/agents/herdr-bridge.md) | Pi extension: reports pi-ask-user prompts, focused interactive shells and Steery sessions waiting on you as `blocked`, and foreground pi-subagents children as sub-records | Pi package (this repository) |
 | [`layouts/herdr-konf.json`](RECIPE.md) | My layout: a trimmed Power Tools layout with the mods above | herdr layout `herdr-konf` |
 | `keys.json`, `settings.json` | My key bindings and settings | copy what you want |
 
@@ -36,7 +36,7 @@ Herdr learns what an agent is doing from the [OSC 7501 program status](https://w
 
 Herdr's own Agents list only shows terminals. The `mark-agents-unread` fork draws these records under their agent, and a `blocked` record (a child's question the parent left unanswered) moves the agent to **Needs you**.
 
-pi-ask-user announces its prompts on Pi's event bus (`herdr:blocked`) but nothing turned that into a terminal status. The bridge does, through Pi's own blocked reporting, so Herdr treats a question like a permission prompt. It does the same while a pi-interactive-shell overlay you drive has the focus: that tool returns as soon as the overlay opens, so Pi's turn ends and Herdr would otherwise show it as done.
+pi-ask-user announces its prompts on Pi's event bus (`herdr:blocked`) but nothing turned that into a terminal status. The bridge does, through Pi's own blocked reporting, so Herdr treats a question like a permission prompt. It does the same while a pi-interactive-shell overlay you drive has the focus: that tool returns as soon as the overlay opens, so Pi's turn ends and Herdr would otherwise show it as done. And while the Steery panel lists the pi's Steery session as waiting on you: Steery's own pi extension reports only to Steery.
 
 ## Install
 
@@ -99,7 +99,7 @@ herdr-app do layout.switch '{"name":"herdr-konf"}'
 
 **LibreChat:** the tab bar's **LibreChat** button or `Cmd+Shift+C` shows the panel (palette: **LibreChat Agents**). Its **+** adds a server: its address and an Agent API key (in LibreChat: Settings › Data & Privacy › Agent API Keys). Click an agent to chat with it. Enter sends, Shift+Enter adds a line, **Stop** ends a turn. Tool calls show as cards you can open. Recent chats stay listed. LibreChat keeps the conversation (and its history in your account) when the server stores responses.
 
-**Steery:** the tab bar's **Steery** button or `Cmd+Shift+S` shows the panel (palette: **Steery Sessions**). **Connect** once: it makes a Steery key for the panel with the `steery` command. Click a session for **Open in Herdr** (a new tab resumes it), **Show in Herdr** (the tab that runs it) or **Open in Steery**. While Steery's own run works in a session, **Open in Herdr** waits for that run to stop. Requests that wait on you show under **Asks you**; click one to answer it in Steery.
+**Steery:** the tab bar's **Steery** button or `Cmd+Shift+S` shows the panel (palette: **Steery Sessions**). **Connect** once: it makes a Steery key for the panel with the `steery` command. Requests that wait on you show under **Asks you** (click one to answer it in Steery); a new one posts a notification while the panel is hidden, and the tab bar's button counts them. Click a session for **Open in Herdr** (a new tab resumes it), **Show in Herdr** (the tab that runs it), **Watch** (its conversation, live, in a tab), **Open in Steery** and **Snooze**. While Steery's own run works in a session, **Watch** comes first and **Open in Herdr** waits for that run to stop. The box at the bottom sends words to the session you clicked, or to Steery, which picks a session and asks you to confirm. Sending and snoozing act as you: the first one in 10 minutes opens Steery's sign-in page in your browser. The header's folder button groups sessions by workstream; the footer shows today's agent time and tokens.
 
 **Sub-agents:** they show by themselves. Running and waiting runs stay listed. A finished run stays 5 minutes, a failed one 15, then it goes. Click a row to go to the terminal it belongs to. The chevron on the agent's row folds them.
 

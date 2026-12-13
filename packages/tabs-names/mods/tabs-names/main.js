@@ -183,6 +183,9 @@ export default class Tabs extends View {
     const atelier = find(body, "atelier")?.content?.mod === "atelier"; // konf: the Atelier panel, when the layout has it
     const librechat = find(body, "librechat")?.content?.mod === "librechat"; // konf: the LibreChat panel, likewise
     const steery = find(body, "steery")?.content?.mod === "steery"; // konf: the Steery panel, likewise
+    const asks = Number(shared("steery.asks")) || 0; // konf: the requests waiting on you in Steery, counted by its panel
+    const steeryLabel = asks ? h_flex().gap(5).items_center().child("Steery") // konf
+      .child(div().h(15).min_w(15).px(4).flex().items_center().justify_center().rounded(8).bg(t.blocked).text_color(t.background).text_size(10).font_semibold().child(String(asks))) : "Steery"; // konf
     this.syncPanel(space, panel, body, enabled);
     // names: Editor toggles a pane, while Files, Search and Git switch the side panel.
     const toolButton = (id, label, icon, on, click) => h_flex().id(id).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
@@ -206,7 +209,7 @@ export default class Tabs extends View {
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", git ? "Git" : "Changes", "mods/changes/changes.svg")))
       .when(atelier, el => el.child(panelButton("atelier", "Atelier", "mods/tabs-names/atelier.svg"))) // konf
       .when(librechat, el => el.child(panelButton("librechat", "LibreChat", "mods/tabs-names/librechat.svg"))) // konf
-      .when(steery, el => el.child(panelButton("steery", "Steery", "mods/tabs-names/steery.svg"))) // konf
+      .when(steery, el => el.child(panelButton("steery", steeryLabel, "mods/tabs-names/steery.svg"))) // konf
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs-names/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs-names/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/tabs-names/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

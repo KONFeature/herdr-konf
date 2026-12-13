@@ -4,15 +4,32 @@ import {
   ago,
   cardView,
   cliError,
+  conversation,
+  dayStart,
+  eventChanges,
   groupSessions,
   heldPids,
+  linksOf,
+  mergeSessions,
+  needsHere,
   openPlan,
   openUrl,
   parseIssuedKey,
   parsePgids,
+  parseSse,
   pickWorkspace,
   runCommand,
   sessionView,
+  signInOf,
+  snoozeChoices,
+  throwView,
+  usageView,
+  uuidv4,
+  uuidv7,
+  watchCommand,
+  watchPane,
+  personRequests,
+  personToken,
 } from "./model.js";
 
 const HERE = "key-here";
@@ -44,13 +61,128 @@ test("sessions group by what they do now, newest first, and an unknown standing 
     session({ id: "d", standing: "thinking", last_seen_at: "2026-12-13T11:00:00Z" }),
     session({ id: "e", standing: "someday_new" }),
     session({ id: "f", standing: "parked" }),
+    session({ id: "g", standing: "waiting", snooze: { kind: "wait_ends", label: "Until waiting finishes" } }),
   ]);
+  assert.deepEqual(groups.map((g) => [g.title, g.sessions.map((s) => s.id), Boolean(g.folds)]), [
+    ["Needs you", ["b"], false],
+    ["Working", ["d", "c"], false],
+    ["Quiet", ["e", "a"], false],
+    ["Snoozed", ["g"], true],
+    ["Parked", ["f"], true],
+  ]);
+});
+
+test("by workstream, the busiest workstream first and the sessions on none last", () => {
+  const tags = [{ id: "w1", name: "workstream/billing" }, { id: "w2", name: "workstream/web" }, { id: "a1", name: "activity/fix" }];
+  const groups = groupSessions([
+    session({ id: "a", tags: ["a1"], last_seen_at: "2026-12-13T12:00:00Z" }),
+    session({ id: "b", tags: ["w2", "a1"], last_seen_at: "2026-12-13T11:00:00Z" }),
+    session({ id: "c", tags: ["w1"], last_seen_at: "2026-12-13T10:00:00Z" }),
+    session({ id: "d", tags: ["w2"], standing: "parked" }),
+  ], { by: "workstream", tags });
   assert.deepEqual(groups.map((g) => [g.title, g.sessions.map((s) => s.id)]), [
-    ["Needs you", ["b"]],
-    ["Working", ["d", "c"]],
-    ["Quiet", ["e", "a"]],
-    ["Parked", ["f"]],
+    ["web", ["b"]],
+    ["billing", ["c"]],
+    ["No workstream", ["a"]],
+    ["Parked", ["d"]],
   ]);
+});
+
+test("live events: complete events only, and what they change", () => {
+  const text = 'event: presence\ndata: {"machines":[]}\n\nevent: moved\ndata: {"sessions":["s1","s2"]}\n\n'
+    + 'data: {"kind":"card.raised","subject_id":"c1"}\n\nevent: moved\ndata: {"sess';
+  const { events, used } = parseSse(text);
+  assert.equal(events.length, 3);
+  assert.equal(text.slice(used), 'event: moved\ndata: {"sess');
+  const changes = eventChanges(events);
+  assert.deepEqual([...changes.sessions], ["s1", "s2"]);
+  assert.equal(changes.cards, true);
+  assert.equal(eventChanges(parseSse('event: moved\ndata: {"sessions":[]}\n\n').events).cards, false);
+  // Rows read again replace theirs; an id asked for that came back with no row is gone.
+  const list = [session({ id: "s1", topic: "old" }), session({ id: "s2" }), session({ id: "s3" })];
+  assert.deepEqual(mergeSessions(list, [session({ id: "s1", topic: "new" }), session({ id: "s4" })], ["s1", "s2", "s4"])
+    .map((s) => [s.id, s.topic]), [["s1", "new"], ["s3", "Inspect disk usage"], ["s4", "Inspect disk usage"]]);
+});
+
+test("the Pi extension learns which sessions here wait on their person, with the newest request", () => {
+  const sessions = [
+    session({ id: "a", external_id: "ext-a", standing: "needs_human" }),
+    session({ id: "b", external_id: "ext-b", standing: "needs_human", going: { words: "Waiting on your answer" } }),
+    session({ id: "c", external_id: "ext-c", standing: "needs_human", key: AWAY }),
+    session({ id: "d", external_id: "ext-d", standing: "thinking" }),
+  ];
+  const cards = [
+    { title: "Merge the fix?", created_at: "2026-12-13T10:00:00Z", raised_by: { session: "a" } },
+    { title: "Deploy now?", created_at: "2026-12-13T11:00:00Z", raised_by: { session: "a" } },
+  ];
+  assert.deepEqual(needsHere(sessions, cards, HERE), { "ext-a": "Deploy now?", "ext-b": "Waiting on your answer" });
+  assert.deepEqual(needsHere(sessions, cards, null), {});
+});
+
+test("usage reads as today's agent time and fresh tokens", () => {
+  const v = usageView({ total: { working_secs: 6755.9, waiting_secs: 4877, asked: 5, answered: 3,
+    tokens: { input: 150415603, cached: 146569339, cache_write: 3079976, output: 616353 } } });
+  assert.equal(v.text, "Today 1h 52m · 1.4M tokens");
+  assert.match(v.tip, /Requests: 5 raised, 3 answered/);
+  assert.equal(usageView(null), null);
+  const local = new Date(dayStart(Date.parse("2026-12-13T15:30:00")));
+  assert.deepEqual([local.getHours(), local.getMinutes(), local.getDate()], [0, 0, 13]);
+});
+
+test("a session's links, snooze choices and conversation", () => {
+  assert.deepEqual(linksOf(session({ pointers: ["packages/app", "https://github.com/acme/app/pull/12", "https://github.com/acme/app/pull/12"] })),
+    [{ url: "https://github.com/acme/app/pull/12", label: "github.com/acme/app/pull/12" }]);
+  const now = Date.parse("2026-12-13T15:00:00");
+  assert.deepEqual(snoozeChoices(session({ standing: "waiting" }), now).map((c) => c.id), ["hour", "tomorrow", "waits"]);
+  assert.equal(new Date(snoozeChoices(session(), now)[1].snooze.at).getHours(), 9);
+  assert.deepEqual(snoozeChoices(session({ snooze: { label: "Until 9:00" } }), now), [{ id: "wake", label: "Unsnooze", snooze: null }]);
+  assert.deepEqual(snoozeChoices(session({ standing: "parked" }), now), []);
+  const talk = conversation({
+    typed: [{ at: "2026-12-13T10:00:00Z", input: "i1", full: "Fix the build" }],
+    replies: [{ at: "2026-12-13T10:00:05Z", id: "m1:thought", seq: 2, text: "Reading the log" }, { at: "2026-12-13T10:01:00Z", id: "m1", seq: 3, text: "Fixed." }, { at: "2026-12-13T10:01:01Z", id: "m2", seq: 4, text: " " }],
+    progress: [{ at: "2026-12-13T10:00:30Z", seq: 9, text: "The build passes." }],
+  });
+  assert.deepEqual(talk.map((i) => [i.kind, i.text]), [["person", "Fix the build"], ["thought", "Reading the log"], ["line", "The build passes."], ["agent", "Fixed."]]);
+});
+
+test("words go into a named session, or to Steery's judge, with the person's own sign-in", () => {
+  const v7 = uuidv7(Date.parse("2026-12-13T12:00:00Z"), Array(10).fill(255));
+  assert.match(v7, /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(parseInt(v7.replace(/-/g, "").slice(0, 12), 16), Date.parse("2026-12-13T12:00:00Z"));
+  assert.match(uuidv4(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  const [m1, p1, steer] = personRequests.words("@notes ship it", "s1");
+  assert.deepEqual([m1, p1, Object.keys(steer), steer.words], ["POST", "/v1/sessions/steer", ["session", "throw", "attempt", "words"], "@notes ship it"]);
+  const [m2, p2, judged] = personRequests.words("Check the backups");
+  assert.deepEqual([m2, p2, Object.keys(judged), judged.body], ["PUT", "/v1/throws", ["id", "body"], "Check the backups"]);
+  assert.deepEqual(personRequests.snooze("s1", null), ["POST", "/v1/sessions/s1/snooze", {}]);
+  assert.deepEqual(personRequests.withdraw("t1"), ["DELETE", "/v1/throws/t1", null]);
+  // The person's sign-in from `steery login`: for this server, and good for 30 more seconds.
+  const now = 1_797_000_000_000;
+  const kept = (over) => JSON.stringify({ server: "https://steery.example", access_token: "tok", expires_at: now / 1000 + 600, ...over });
+  assert.equal(personToken(kept(), "https://steery.example", now), "tok");
+  assert.equal(personToken(kept({ expires_at: now / 1000 + 10 }), "https://steery.example", now), null);
+  assert.equal(personToken(kept({ server: "https://other.example" }), "https://steery.example", now), null);
+  assert.equal(personToken(null, "https://steery.example", now), null);
+  assert.deepEqual(throwView({ status: "deciding", deciding: { in_hand: "Reading 150 of 299" } }), { state: "deciding", text: "Reading 150 of 299" });
+  assert.deepEqual(throwView({ status: "held", destination: { routes: [{ kind: "continue", name: "Nightly backups", why: "Same work" }] } }),
+    { state: "held", text: "Continue “Nightly backups” · Same work" });
+  assert.equal(throwView({ status: "bounced" }).state, "stopped");
+  assert.equal(throwView({ status: "delivered" }).text, "Sent.");
+  // A command that needs its person's sign-in exits 2 and prints it.
+  const signIn = { code: "AB12-CD34", expires_at: 1797168878, url: "https://steery.example/oauth/device?user_code=AB12-CD34" };
+  assert.deepEqual(signInOf({ code: 2, stdout: JSON.stringify({ sign_in: signIn }), stderr: '{"error":"sign_in"}' }), signIn);
+  assert.equal(signInOf({ code: 1, stdout: "", stderr: '{"error":"invalid"}' }), null);
+});
+
+test("a session's Watch tab opens in the space of its folder, and is found again by its name", () => {
+  const s = session();
+  const spaces = [{ id: "sp1", folder: "/home/dev/.pi/wt/b1a3/app", machine: null, tabs: [{ id: "tb1", name: "Inspect disk usage · s1" }, { id: "tb2", name: "Inspect disk usage · s2" }] }];
+  assert.deepEqual(watchCommand(s, spaces, "w1"), ["tab.new", { mod: "steery", props: { watch: "s1", workspace: "w1" }, name: "Inspect disk usage · s1", space: "sp1" }]);
+  assert.deepEqual(watchCommand(s, [], "w1"), ["tab.new", { mod: "steery", props: { watch: "s1", workspace: "w1" }, name: "Inspect disk usage · s1" }]);
+  // Another session of the same topic has its own Watch tab.
+  assert.equal(watchPane(session({ id: "s2" }), [{ pane: "p2", mod: "steery", tab: "tb1" }, { pane: "p3", mod: "steery", tab: "tb2" }], spaces), "p3");
+  assert.equal(watchPane(s, [{ pane: "p1", mod: "files", tab: "tb1" }, { pane: "p2", mod: "steery", tab: "tb1" }], spaces), "p2");
+  assert.equal(watchPane(s, [{ pane: "p2", mod: "steery", tab: "tb9" }], spaces), null);
 });
 
 test("a row names the work, and the machine only when it is another one", () => {
