@@ -1,0 +1,14 @@
+{
+  "place": "none",
+  "title": "Steery",
+  "overlay": { "kind": "dialog", "width": 440, "height": 0.8 },
+  "palette": [
+    {
+      "title": "Steery Sessions",
+      "command": "mod.open",
+      "args": { "name": "steery" },
+      "group": "Steery",
+      "words": "steery sessions agents inbox requests control panel dispatched"
+    }
+  ]
+}

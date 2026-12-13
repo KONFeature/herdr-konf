@@ -26,13 +26,16 @@ derives these files from Herdr (https://herdr.dev, Apache-2.0):
 - docs/screenshots/ is adapted from Herdr Power Tools' screenshot kit
   (docs/screenshots/).
 
-packages/atelier/mods/atelier/refresh.svg and packages/librechat/mods/librechat/refresh.svg
-are Lucide's `rotate-cw` icon, packages/tabs-names/mods/tabs-names/atelier.svg is
-Lucide's `box` icon, and packages/tabs-names/mods/tabs-names/librechat.svg and
+packages/atelier/mods/atelier/refresh.svg, packages/librechat/mods/librechat/refresh.svg
+and packages/steery/mods/steery/refresh.svg are Lucide's `rotate-cw` icon,
+packages/tabs-names/mods/tabs-names/atelier.svg is Lucide's `box` icon,
+packages/tabs-names/mods/tabs-names/steery.svg and packages/steery/mods/steery/ship-wheel.svg
+are Lucide's `ship-wheel` icon, packages/steery/mods/steery/external-link.svg is Lucide's
+`external-link` icon, and packages/tabs-names/mods/tabs-names/librechat.svg and
 packages/librechat/mods/librechat/{message,copy,external-link,trash,wrench}.svg are
 Lucide's `message-square`, `copy`, `external-link`, `trash-2` and `wrench` icons
 (https://lucide.dev, ISC License, Copyright Lucide Contributors). The rest of
-packages/atelier/ and packages/librechat/ is original to this repository.
+packages/atelier/, packages/librechat/ and packages/steery/ is original to this repository.
 
 The Pi extension under extensions/ talks to pi-ask-user
 (https://github.com/edlsh/pi-ask-user) and pi-subagents

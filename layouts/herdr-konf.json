@@ -171,6 +171,13 @@
                       "content": {
                         "mod": "librechat"
                       }
+                    },
+                    {
+                      "id": "steery",
+                      "type": "block",
+                      "content": {
+                        "mod": "steery"
+                      }
                     }
                   ],
                   "active": "files"

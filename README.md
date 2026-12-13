@@ -6,6 +6,7 @@ My [Herdr](https://herdr.dev) app setup, built on [Herdr Power Tools](https://gi
 - **Sub-agents in the Agents list.** Runs started with [pi-subagents](https://github.com/nicobailon/pi-subagents) show under the agent that started them: what each one is doing, which finished, which failed and which is waiting on you.
 - **Atelier sandboxes as machines.** A panel lists the sandboxes of your [Atelier](https://github.com/KONFeature/atelier) servers. Spawn one from a repo, open it as a Herdr machine (its spaces, terminals and agents' status, like any ssh machine), pause, resume or destroy it.
 - **LibreChat agents in a side panel.** Chat with the agents of your [LibreChat](https://www.librechat.ai) servers beside your terminals: answers stream in with the tools the agent calls, conversations continue on the server, and an answer that comes while you look elsewhere gets a notification.
+- **Steery's control panel in a side panel.** See what your [Steery](https://steery.dev) sessions do and what waits on you. A session on this computer opens in a Herdr tab in one click, the headless `pi` runs Steery dispatched included.
 - **Questions count as blocked.** When Pi asks you something with [pi-ask-user](https://github.com/edlsh/pi-ask-user), Herdr marks the agent **Needs you**, plays its sound and posts its notification, the same as for a permission prompt. So does a [pi-interactive-shell](https://github.com/nicobailon/pi-interactive-shell) overlay that has the focus and waits for you to type.
 
 ![The sidebar: pinned spaces, and an agent with its sub-agent runs](preview.png)
@@ -16,9 +17,10 @@ My [Herdr](https://herdr.dev) app setup, built on [Herdr Power Tools](https://gi
 |---|---|---|
 | [`packages/spaces-sidebar`](packages/spaces-sidebar/RECIPE.md) | Power Tools' Spaces sidebar, plus pinned spaces, a switch for the container buttons, and space badges that turn red when a sub-agent needs you | herdr mod `spaces-sidebar` |
 | [`packages/mark-agents-unread`](packages/mark-agents-unread/RECIPE.md) | Power Tools' Agents list, plus a row for every sub-record an agent reports: pi-subagents runs, nested under their workflow | herdr mod `mark-agents-unread` |
-| [`packages/tabs-names`](packages/tabs-names/RECIPE.md) | Power Tools' tab bar (from `hide-names`), plus **Atelier** and **LibreChat** buttons beside Files, Search and Git | herdr mod `tabs-names` |
+| [`packages/tabs-names`](packages/tabs-names/RECIPE.md) | Power Tools' tab bar (from `hide-names`), plus **Atelier**, **LibreChat** and **Steery** buttons beside Files, Search and Git | herdr mod `tabs-names` |
 | [`packages/atelier`](packages/atelier/RECIPE.md) | Atelier sandboxes in a side panel: list, spawn, open as Herdr machines, pause, destroy | herdr mod `atelier` |
 | [`packages/librechat`](packages/librechat/RECIPE.md) | LibreChat agents in a side panel: pick an agent, chat, see its tool calls, stop, come back to recent chats | herdr mod `librechat` |
+| [`packages/steery`](packages/steery/RECIPE.md) | Steery's control panel in a side panel: requests waiting on you, sessions by what they do, open a session in Herdr | herdr mod `steery` |
 | [`extensions/herdr-bridge.ts`](docs/agents/herdr-bridge.md) | Pi extension: reports pi-ask-user prompts and focused interactive shells as `blocked`, and foreground pi-subagents children as sub-records | Pi package (this repository) |
 | [`layouts/herdr-konf.json`](RECIPE.md) | My layout: a trimmed Power Tools layout with the mods above | herdr layout `herdr-konf` |
 | `keys.json`, `settings.json` | My key bindings and settings | copy what you want |
@@ -74,6 +76,12 @@ The LibreChat panel likewise (see [its recipe](packages/librechat/RECIPE.md#buil
 python3 "$pkg" install KONFeature/herdr-konf/packages/librechat --yes
 ```
 
+The Steery panel likewise (see [its recipe](packages/steery/RECIPE.md#built-from)). It needs Steery's command line, set up on this computer (`steery setup`):
+
+```sh
+python3 "$pkg" install KONFeature/herdr-konf/packages/steery --yes
+```
+
 To use my whole layout, install the rest of [Power Tools](https://github.com/stefanoginella/herdr-powertools#install) (`file-explorer`, `file-editor`, `git-panel`, `git-diff`, `project-search`, `go-to-file`, `back-and-forward`, `quick-actions`, `powertools-settings` and the `pane-names` clone from `hide-names`), then the root package:
 
 ```sh
@@ -90,6 +98,8 @@ herdr-app do layout.switch '{"name":"herdr-konf"}'
 **Atelier:** the tab bar's **Atelier** button or `Cmd+Shift+A` shows the panel (palette: **Atelier Sandboxes**). Its **+** adds a server: paste its address, **Sign in**, **Allow** in the browser. It names the server and finds its ssh Host, and sets ssh up when it isn't (or takes an API key, for servers before Atelier 3.2). Click a sandbox for **Open**, **Pause**, **Detach**, **Copy ssh**, **Console** and **Destroy**, or double-click it to open it. **Spawn** on a server picks a repo and a branch.
 
 **LibreChat:** the tab bar's **LibreChat** button or `Cmd+Shift+C` shows the panel (palette: **LibreChat Agents**). Its **+** adds a server: its address and an Agent API key (in LibreChat: Settings › Data & Privacy › Agent API Keys). Click an agent to chat with it. Enter sends, Shift+Enter adds a line, **Stop** ends a turn. Tool calls show as cards you can open. Recent chats stay listed. LibreChat keeps the conversation (and its history in your account) when the server stores responses.
+
+**Steery:** the tab bar's **Steery** button or `Cmd+Shift+S` shows the panel (palette: **Steery Sessions**). **Connect** once: it makes a Steery key for the panel with the `steery` command. Click a session for **Open in Herdr** (a new tab resumes it), **Show in Herdr** (the tab that runs it) or **Open in Steery**. While Steery's own run works in a session, **Open in Herdr** waits for that run to stop. Requests that wait on you show under **Asks you**; click one to answer it in Steery.
 
 **Sub-agents:** they show by themselves. Running and waiting runs stay listed. A finished run stays 5 minutes, a failed one 15, then it goes. Click a row to go to the terminal it belongs to. The chevron on the agent's row folds them.
 
@@ -113,6 +123,7 @@ npm test                                 # node --test: the extension's and the 
 herdr-app check ~/.config/herdr-app/mods/mark-agents-unread
 herdr-app check ~/.config/herdr-app/mods/atelier
 herdr-app check ~/.config/herdr-app/mods/librechat
+herdr-app check ~/.config/herdr-app/mods/steery
 ```
 
 For Pi, install from the checkout instead of GitHub so `/reload` picks up your edits: `pi install /path/to/herdr-konf`.

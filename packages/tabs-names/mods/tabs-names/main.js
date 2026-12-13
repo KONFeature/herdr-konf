@@ -182,6 +182,7 @@ export default class Tabs extends View {
     const git = find(body, "changes")?.content?.mod === "git-panel";
     const atelier = find(body, "atelier")?.content?.mod === "atelier"; // konf: the Atelier panel, when the layout has it
     const librechat = find(body, "librechat")?.content?.mod === "librechat"; // konf: the LibreChat panel, likewise
+    const steery = find(body, "steery")?.content?.mod === "steery"; // konf: the Steery panel, likewise
     this.syncPanel(space, panel, body, enabled);
     // names: Editor toggles a pane, while Files, Search and Git switch the side panel.
     const toolButton = (id, label, icon, on, click) => h_flex().id(id).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
@@ -205,6 +206,7 @@ export default class Tabs extends View {
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", git ? "Git" : "Changes", "mods/changes/changes.svg")))
       .when(atelier, el => el.child(panelButton("atelier", "Atelier", "mods/tabs-names/atelier.svg"))) // konf
       .when(librechat, el => el.child(panelButton("librechat", "LibreChat", "mods/tabs-names/librechat.svg"))) // konf
+      .when(steery, el => el.child(panelButton("steery", "Steery", "mods/tabs-names/steery.svg"))) // konf
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs-names/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs-names/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/tabs-names/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
